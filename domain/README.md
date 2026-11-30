@@ -114,6 +114,10 @@ exempt from all of them.
 - `REFUSE_FORK`: a `prFork` field does not check (2ta - n <= f).
 - `REFUSE_BOUND` (committee): a closed `Members` value with more than
   1024 members. An open committee passes; the T1 entry bounds it.
+- `REFUSE_BOUND` (certificate): a closed `Certificate` value with more
+  than 1024 entries (`CERTIFICATE_BOUND` in `src/front/check.c`, S9b,
+  Q-S9b-u4a-3). An open certificate passes; the T1 entry bounds it. The
+  test is `test/check/bound-cert.lang`.
 
 `checkCert c h e` counts each member of the committee one time when the
 certificate e has an entry by that member with a valid Schnorr signature

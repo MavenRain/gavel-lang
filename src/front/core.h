@@ -109,6 +109,12 @@ typedef enum {
   /* S8b (USER ruling Q-S8b-1 (a)): pairCheckC md ps, the pairing check of
      the domain def pairCheck as a C builtin. */
   OP_PAIR_CHECK,
+  /* S9b (USER ruling Q-S9b-u2-1 (a)): keccakFC rcs s, the rounds of the
+     domain def keccakF as a C builtin. */
+  OP_KECCAK_F,
+  /* S9b (USER ruling Q-S9b-u2-1 (a)): poseidonPermC md mx rcs s, the
+     rounds of the domain def poseidonPerm as a C builtin. */
+  OP_POSEIDON_PERM,
   /* S8a (USER ruling Q-S8a-9 (a)): a sealed def (eval.c SEALED_DEFS) on
      arguments that are not all closed. A neutral: INST is the def index and
      the args are the arguments of the def, in order. */
@@ -326,8 +332,10 @@ typedef struct {
   int law_only;
 } DefInfo;
 
-/* Q-S8a-9 (a): the maximum count of sealed defs (eval.c SEALED_DEFS). */
-#define SEAL_MAX 8u
+/* Q-S8a-9 (a): the maximum count of sealed defs (eval.c SEALED_DEFS). S9b
+   u4b (Q-S9b-u4-2): 9, for the szToFe seal (eval.c LOWER_SEALED_DEFS). S9b
+   u5a (Q-S9b-u5-1): 10, for the szAdd seal. */
+#define SEAL_MAX 10u
 
 /* Q-S8a-10 (a): the maximum count of rows in the seal memo. */
 #define SEAL_MEMO_MAX 256u

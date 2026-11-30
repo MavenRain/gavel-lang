@@ -161,6 +161,33 @@ eval_refused 2 EVAL_ARGS addPrice 18446744073709551616 1
 eval_refused 2 EVAL_ARGS pick 2 4 9
 eval_refused 1 EVAL_ENTRY nope
 
+# eval_amount STATUS WANT NAME [ARGS]: `langc --kit eval test/ir/amount.lang
+# NAME ARGS` must exit STATUS. STATUS 0 wants stdout WANT and no stderr;
+# STATUS 2 wants the first stderr line `langc: WANT: NAME: ...`. S9b: the
+# evaluator does not compute an unused ih, thus an Amount near
+# EVAL_AMOUNT_MAX evaluates (without the skip: OOM, the arena limit).
+amount=0
+eval_amount() {
+  want_status=$1
+  want=$2
+  shift 2
+  status=0
+  build/langc --kit eval test/ir/amount.lang "$@" 2>"$tmp/err" >"$tmp/out" || status=$?
+  case "$want_status:$status:$(cat "$tmp/out"):$(head -n 1 "$tmp/err")" in
+    "0:0:$want:") amount=$((amount + 1)) ;;
+    "2:2::langc: $want: $1: "*) amount=$((amount + 1)) ;;
+    *) echo "FAIL amount eval $*: want exit $want_status and $want, got exit $status: $(head -n 1 "$tmp/err")"; fail=$((fail + 1)) ;;
+  esac
+}
+eval_amount 0 1 leOf 256 256
+eval_amount 0 11 selOf 256 256
+eval_amount 2 EVAL_ARGS leOf 257 0
+echo "amount eval: $amount rows passed"
+# S9b u6 (Q-S9b-u6-2 (a)): the g16E known answer. The differential rows take
+# the eval value as the want, thus a domain.lang mutant (MG1) moves the want
+# and the Wasm value together. This row has a fixed want: eval g16E 0w = 1.
+[ "$(build/langc --kit eval test/ir/pairing.lang g16E 0w 2>/dev/null)" = 1 ] || { echo "FAIL g16E known answer: eval g16E 0w is not 1"; fail=$((fail + 1)); }
+
 # The target (S3). The Wasm writer is in the build: `langc build
 # examples/functions.lang` must exit 0 and write a module that wasm-validate
 # accepts.
@@ -340,13 +367,15 @@ echo "spine evals: $spineevals checked"
 wasms=0
 cases=0
 mismatches=0
+: >"$tmp/kcases.txt"
+: >"$tmp/kwant.txt"
 difkit() {
   case "$1" in
     test/ir/* | domain/t1.lang) echo --kit ;;
     *) kit examples/kit.txt "$(basename "$1")" ;;
   esac
 }
-for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang test/ir/femul.lang test/ir/amount.lang test/ir/outcome.lang test/ir/elim.lang test/ir/walk.lang test/ir/hostlist.lang domain/t1.lang; do
+for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang test/ir/femul.lang test/ir/amount.lang test/ir/outcome.lang test/ir/elim.lang test/ir/walk.lang test/ir/hostlist.lang test/ir/kernel.lang test/ir/pairing.lang test/ir/slot.lang domain/t1.lang; do
   w="$tmp/$(basename "$f" .lang).wasm"
   wasms=$((wasms + 1))
   if ! build/langc $(difkit "$f") build "$f" -o "$w" 2>"$tmp/w.err" || ! wasm-validate "$w" 2>>"$tmp/w.err" ||
@@ -356,7 +385,19 @@ for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-tr
     fail=$((fail + 1))
     continue
   fi
-  build/langc $(difkit "$f") ir "$f" | awk -f test/grid.awk >"$tmp/cases.txt"
+  # S9b u4a: test/ir/slot.lang has no differential cases, because the grid
+  # does not fill its slot lists. The slot rows below test its entries (S9b
+  # u4b: a slot D row gives `langc eval` the dense slot words).
+  case "$f" in test/ir/slot.lang) continue ;; esac
+  # S9b u5b (Q-S9b-u5b-4 (a)): the same holds for a slot entry in another
+  # file (domain/t1.lang: admitT1, releaseT1, authorizeT1, amendCheckT1 and
+  # slashT1). The grid gives it a bare `NAME out:N` case with no slot words,
+  # so the loop drops the cases of each entry whose ir head has `slot
+  # bytes`. The t1 rows below test those entries.
+  build/langc $(difkit "$f") ir "$f" >"$tmp/dif.ir"
+  awk '$1 == "func" && / slot bytes,/ { print $2 }' "$tmp/dif.ir" >"$tmp/slotnames.txt"
+  awk -f test/grid.awk <"$tmp/dif.ir" |
+    awk -v names="$(tr '\n' ' ' <"$tmp/slotnames.txt")" 'BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) s[a[i]] = 1 } !($1 in s)' >"$tmp/cases.txt"
   : >"$tmp/want.txt"
   while read -r call; do
     status=0
@@ -385,25 +426,80 @@ for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-tr
   [ "$bad" -eq 0 ] || { echo "FAIL differential $f: $bad mismatches, first $(head -n 1 "$tmp/bad.txt")"; fail=$((fail + 1)); }
   traps=$(cat "$tmp/want.txt" "$tmp/got.txt" | rg -c -x -F trap || echo 0)
   [ "$traps" -eq 0 ] || { echo "FAIL trap $f: $traps trap lines (R0)"; fail=$((fail + 1)); }
+  # S9b u3a1: keep the cases and the eval results of kernel.lang for the
+  # kernel wasmtime rows below. S9b u3b: also those of pairing.lang.
+  case "$f" in
+    test/ir/kernel.lang | test/ir/pairing.lang)
+      cp "$tmp/cases.txt" "$tmp/$(basename "$f" .lang)-kcases.txt"
+      cat "$tmp/cases.txt" >>"$tmp/kcases.txt"
+      cat "$tmp/want.txt" >>"$tmp/kwant.txt"
+      ;;
+  esac
 done
 echo "wasm: $wasms modules valid"
 echo "differential: $cases cases, $mismatches mismatches"
+# The kernel wasmtime rows (S9b u3a1): the cases of test/ir/kernel.lang
+# and of test/ir/pairing.lang (S9b u3b) again, each on the module of its
+# file, through `wasmtime run --invoke ENTRY MODULE ARGS`, against the
+# langc eval results of the loop above. The pairCheckC rows are in their
+# own file, because wasmtime compiles the module for each case and the
+# pairing kernel makes the module larger. wasmtime takes each argument as a
+# decimal i64 (wtword: the word 0x...w or Nw gives its value) and prints
+# the i64 result in decimal on stdout. Its stderr is not compared (it
+# warns that --invoke is experimental). Its stdin is /dev/null, thus the
+# read loop keeps the cases.
+wtword() {
+  for x in "$@"; do
+    case "$x" in
+      0x*w) x=$((${x%w})) ;;
+      *w) x=${x%w} ;;
+    esac
+    printf ' %s' "$x"
+  done
+}
+: >"$tmp/kgot.txt"
+for k in kernel pairing; do
+  [ -s "$tmp/$k-kcases.txt" ] || { echo "FAIL kernel wasmtime: no cases (test/ir/$k.lang)"; fail=$((fail + 1)); continue; }
+  while read -r entry rest; do
+    status=0
+    got=$(wasmtime run --invoke "$entry" "$tmp/$k.wasm" $(wtword $rest) </dev/null 2>/dev/null) || status=$?
+    [ "$status" -eq 0 ] || got="wasmtime-exit-$status"
+    echo "$got" >>"$tmp/kgot.txt"
+  done <"$tmp/$k-kcases.txt"
+done
+kcases=$(rg -c '.' "$tmp/kcases.txt" || echo 0)
+paste -d '|' "$tmp/kcases.txt" "$tmp/kwant.txt" "$tmp/kgot.txt" | awk -F '|' '$2 != $3' >"$tmp/kbad.txt"
+kbad=$(rg -c '.' "$tmp/kbad.txt" || echo 0)
+[ "$kbad" -eq 0 ] || { echo "FAIL kernel wasmtime: $kbad mismatches, first $(head -n 1 "$tmp/kbad.txt")"; fail=$((fail + 1)); }
+echo "kernel wasmtime: $kcases cases, $kbad mismatches"
 # The t1 rows (S9a u5): test/ir/t1-rows.txt has lines KIND|CALL|WANT for
-# the entry outcomeT1 of domain/t1.lang (built with --kit). A D row compares
+# the entries of domain/t1.lang (built with --kit). A D row compares
 # node with `langc eval`, as the loop above does. A G row compares node with
-# WANT and has no eval run (the n 1024 list and the n 1025 count word). A
-# build fail, a node fail, a mismatch or a trap line is a FAIL.
+# WANT and has no eval run (the n 1024 list and the n 1025 count word). An E
+# row and an I row (S9b u5a) are as in the slot rows below: an E row counts
+# a line of `langc --kit abi --text`, and an I row matches a line of the IR
+# text of an entry. A build fail, a node fail, a mismatch or a trap line is
+# a FAIL. S9b u5b: node runs with --liftoff --no-wasm-tier-up (Liftoff
+# only, D-u5-3). The admitT1 D rows run as a second node batch on a
+# module that has only the admitT1 line of domain/t1.lang (D-u5-4): node
+# on the whole t1 module goes above the 4 GB memory limit for admitT1.
 t1d=0
 t1g=0
+t1e=0
+t1i=0
 t1bad=0
 if ! build/langc --kit build domain/t1.lang -o "$tmp/t1r.wasm" 2>"$tmp/w.err"; then
   echo "FAIL t1 build: $(head -n 1 "$tmp/w.err")"
   fail=$((fail + 1))
 else
+  build/langc --kit ir domain/t1.lang >"$tmp/t1.ir" 2>/dev/null || echo "ir-fail" >"$tmp/t1.ir"
+  build/langc --kit abi domain/t1.lang --text >"$tmp/t1.abi" 2>/dev/null || echo "abi-fail" >"$tmp/t1.abi"
   : >"$tmp/t1calls.txt"
   : >"$tmp/t1want.txt"
+  : >"$tmp/t1bad.txt"
+  : >"$tmp/t1acalls.txt"
+  : >"$tmp/t1awant.txt"
   while IFS='|' read -r kind call want; do
-    echo "$call" >>"$tmp/t1calls.txt"
     case "$kind" in
       D)
         t1d=$((t1d + 1))
@@ -411,24 +507,128 @@ else
         args=$(echo "${call% out:*}" | awk '{ gsub(/at:[0-9]+:/, ""); gsub(/,/, " "); print }')
         want=$(build/langc --kit eval domain/t1.lang $args 2>/dev/null </dev/null) || status=$?
         [ "$status" -eq 0 ] || want="eval-exit-$status"
+        case "$call" in
+          "admitT1 "*) echo "$call" >>"$tmp/t1acalls.txt"; echo "$want" >>"$tmp/t1awant.txt" ;;
+          *) echo "$call" >>"$tmp/t1calls.txt"; echo "$want" >>"$tmp/t1want.txt" ;;
+        esac
         ;;
-      G) t1g=$((t1g + 1)) ;;
-      *) want="bad-kind-$kind" ;;
+      G)
+        t1g=$((t1g + 1))
+        echo "$call" >>"$tmp/t1calls.txt"
+        echo "$want" >>"$tmp/t1want.txt"
+        ;;
+      E)
+        t1e=$((t1e + 1))
+        got=$(rg -c -x -F -- "$call" "$tmp/t1.abi" || echo 0)
+        [ "$got" = "$want" ] || echo "E|$call|want $want got $got" >>"$tmp/t1bad.txt"
+        ;;
+      I)
+        t1i=$((t1i + 1))
+        awk -v e="$call" '$1 == "func" { on = ($2 == e) } on' "$tmp/t1.ir" | rg -q -- "$want" || echo "I|$call|no line matches $want" >>"$tmp/t1bad.txt"
+        ;;
+      *) echo "bad kind $kind" >>"$tmp/t1bad.txt" ;;
     esac
-    echo "$want" >>"$tmp/t1want.txt"
   done <test/ir/t1-rows.txt
-  if ! node test/run-wasm.mjs "$tmp/t1r.wasm" - <"$tmp/t1calls.txt" >"$tmp/t1got.txt" 2>"$tmp/w.err"; then
+  if ! node --liftoff --no-wasm-tier-up test/run-wasm.mjs "$tmp/t1r.wasm" - <"$tmp/t1calls.txt" >"$tmp/t1got.txt" 2>"$tmp/w.err"; then
     echo "FAIL t1 node: $(head -n 1 "$tmp/w.err")"
     fail=$((fail + 1))
   else
-    paste -d '|' "$tmp/t1calls.txt" "$tmp/t1want.txt" "$tmp/t1got.txt" | awk -F '|' '$2 != $3' >"$tmp/t1bad.txt"
-    t1bad=$(rg -c '.' "$tmp/t1bad.txt" || echo 0)
-    [ "$t1bad" -eq 0 ] || { echo "FAIL t1 rows: $t1bad mismatches, first $(head -n 1 "$tmp/t1bad.txt" | cut -c 1-160)"; fail=$((fail + 1)); }
+    paste -d '|' "$tmp/t1calls.txt" "$tmp/t1want.txt" "$tmp/t1got.txt" | awk -F '|' '$2 != $3' >>"$tmp/t1bad.txt"
     traps=$(cat "$tmp/t1want.txt" "$tmp/t1got.txt" | rg -c -x -F trap || echo 0)
     [ "$traps" -eq 0 ] || { echo "FAIL t1 trap: $traps trap lines (R0)"; fail=$((fail + 1)); }
   fi
+  if [ -s "$tmp/t1acalls.txt" ]; then
+    : >"$tmp/w.err"
+    rg '^def admitT1 ' domain/t1.lang >"$tmp/t1a.lang" 2>"$tmp/w.err" || echo "no admitT1 def in domain/t1.lang" >"$tmp/w.err"
+    if [ -s "$tmp/w.err" ] || ! build/langc --kit build "$tmp/t1a.lang" -o "$tmp/t1a.wasm" 2>"$tmp/w.err"; then
+      echo "FAIL t1 admitT1 build: $(head -n 1 "$tmp/w.err")"
+      fail=$((fail + 1))
+    elif ! node --liftoff --no-wasm-tier-up test/run-wasm.mjs "$tmp/t1a.wasm" - <"$tmp/t1acalls.txt" >"$tmp/t1agot.txt" 2>"$tmp/w.err"; then
+      echo "FAIL t1 admitT1 node: $(head -n 1 "$tmp/w.err")"
+      fail=$((fail + 1))
+    else
+      paste -d '|' "$tmp/t1acalls.txt" "$tmp/t1awant.txt" "$tmp/t1agot.txt" | awk -F '|' '$2 != $3' >>"$tmp/t1bad.txt"
+      traps=$(cat "$tmp/t1awant.txt" "$tmp/t1agot.txt" | rg -c -x -F trap || echo 0)
+      [ "$traps" -eq 0 ] || { echo "FAIL t1 admitT1 trap: $traps trap lines (R0)"; fail=$((fail + 1)); }
+    fi
+  fi
+  t1bad=$(rg -c '.' "$tmp/t1bad.txt" || echo 0)
+  [ "$t1bad" -eq 0 ] || { echo "FAIL t1 rows: $t1bad mismatches, first $(head -n 1 "$tmp/t1bad.txt" | cut -c 1-160)"; fail=$((fail + 1)); }
 fi
-echo "t1 rows: $t1d diff, $t1g golden, $t1bad mismatches"
+echo "t1 rows: $t1d diff, $t1g golden, $t1e abi, $t1i ir, $t1bad mismatches"
+# The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
+# for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
+# u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
+# takes the dense slot words (CALL with each at:B: removed, the commas
+# changed to spaces and out:N dropped), WANT is not used, and an eval fail
+# gives eval-exit-N. A G row compares node with WANT, as a t1 G row does
+# (the rows with a list of 1024 cells stay G rows). An E row: CALL
+# is a line of `langc --kit abi --text`, WANT is the count of that line (1
+# or 0). An I row: CALL is an entry, WANT is a regex that a line of the IR
+# text of that entry (`langc --kit ir`) must match. An L row: CALL is an
+# entry, WANT is the count of its declared Wasm locals (wasm-objdump -d). A
+# build fail, a node fail, a mismatch or a trap line is a FAIL.
+sdf=0
+sg=0
+se=0
+si=0
+sl=0
+sbad=0
+if ! build/langc --kit build test/ir/slot.lang -o "$tmp/slotr.wasm" 2>"$tmp/w.err"; then
+  echo "FAIL slot build: $(head -n 1 "$tmp/w.err")"
+  fail=$((fail + 1))
+else
+  build/langc --kit ir test/ir/slot.lang >"$tmp/slot.ir" 2>/dev/null || echo "ir-fail" >"$tmp/slot.ir"
+  build/langc --kit abi test/ir/slot.lang --text >"$tmp/slot.abi" 2>/dev/null || echo "abi-fail" >"$tmp/slot.abi"
+  wasm-objdump -d "$tmp/slotr.wasm" >"$tmp/slot.dis" 2>/dev/null || echo "objdump-fail" >"$tmp/slot.dis"
+  : >"$tmp/slotcalls.txt"
+  : >"$tmp/slotwant.txt"
+  : >"$tmp/slotbad.txt"
+  while IFS='|' read -r kind call want; do
+    case "$kind" in
+      D)
+        sdf=$((sdf + 1))
+        status=0
+        args=$(echo "${call% out:*}" | awk '{ gsub(/at:[0-9]+:/, ""); gsub(/,/, " "); print }')
+        want=$(build/langc --kit eval test/ir/slot.lang $args 2>/dev/null </dev/null) || status=$?
+        [ "$status" -eq 0 ] || want="eval-exit-$status"
+        echo "$call" >>"$tmp/slotcalls.txt"
+        echo "$want" >>"$tmp/slotwant.txt"
+        ;;
+      G)
+        sg=$((sg + 1))
+        echo "$call" >>"$tmp/slotcalls.txt"
+        echo "$want" >>"$tmp/slotwant.txt"
+        ;;
+      E)
+        se=$((se + 1))
+        got=$(rg -c -x -F -- "$call" "$tmp/slot.abi" || echo 0)
+        [ "$got" = "$want" ] || echo "E|$call|want $want got $got" >>"$tmp/slotbad.txt"
+        ;;
+      I)
+        si=$((si + 1))
+        awk -v e="$call" '$1 == "func" { on = ($2 == e) } on' "$tmp/slot.ir" | rg -q -- "$want" || echo "I|$call|no line matches $want" >>"$tmp/slotbad.txt"
+        ;;
+      L)
+        sl=$((sl + 1))
+        got=$(awk -v e="$call" '$2 ~ /^func\[/ { on = ($3 == "<" e ">:") } on && match($0, /local\[[0-9]+(\.\.[0-9]+)?\]/) { s = substr($0, RSTART + 6, RLENGTH - 7); n = split(s, p, /\.\./); t += (n == 2 ? p[2] - p[1] + 1 : 1) } END { print t + 0 }' "$tmp/slot.dis")
+        [ "$got" = "$want" ] || echo "L|$call|want $want got $got" >>"$tmp/slotbad.txt"
+        ;;
+      *) echo "bad kind $kind" >>"$tmp/slotbad.txt" ;;
+    esac
+  done <test/ir/slot-rows.txt
+  if ! node test/run-wasm.mjs "$tmp/slotr.wasm" - <"$tmp/slotcalls.txt" >"$tmp/slotgot.txt" 2>"$tmp/w.err"; then
+    echo "FAIL slot node: $(head -n 1 "$tmp/w.err")"
+    fail=$((fail + 1))
+  else
+    paste -d '|' "$tmp/slotcalls.txt" "$tmp/slotwant.txt" "$tmp/slotgot.txt" | awk -F '|' '$2 != $3 { print "row|" substr($1, 1, 60) "|want " $2 " got " $3 }' >>"$tmp/slotbad.txt"
+    traps=$(rg -c -x -F trap "$tmp/slotgot.txt" || echo 0)
+    [ "$traps" -eq 0 ] || { echo "FAIL slot trap: $traps trap lines (R0)"; fail=$((fail + 1)); }
+  fi
+  sbad=$(rg -c '.' "$tmp/slotbad.txt" || echo 0)
+  [ "$sbad" -eq 0 ] || { echo "FAIL slot rows: $sbad mismatches, first $(head -n 1 "$tmp/slotbad.txt" | cut -c 1-160)"; fail=$((fail + 1)); }
+fi
+echo "slot rows: $sdf diff, $sg golden, $se abi, $si ir, $sl locals, $sbad mismatches"
 # A Flag argument larger than 1 (langc eval refuses it with EVAL_ARGS). R0
 # (docs/PLAN.md section 2, OI-4): the entry sets a Flag argument of 2 or
 # more to 1 (flag_norm in src/wasm.c), so the module gives 4 and does not

@@ -18,7 +18,15 @@ questions. "design sec N" is section N of `design/DESIGN.md`. Section 14
 lists the questions for the USER. A reading that is not ruled stays a
 recommendation.
 
-Status: S9a DONE (commit pending), S9b NEXT. S9a lowers the kernel to
+Status: S9b DONE (commit pending), S9c NEXT. S9b makes `admit`, `slash`,
+`release`, `authorize` and `amendCheck` T1 entries, with the crypto
+prelude as emitted Wasm kernels: the kernels `feMulC`, `keccakFC`,
+`poseidonPermC`, `ptMulC` and `pairCheckC`, the fixed-slot entry form
+with the status 1 and the status 2, and the wrappers `admitT1`,
+`slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` in
+`domain/t1.lang` (Q-S9-4 (a), Q-S9-9 (b), Q-S9-10 (a), Q-S9-11 (b),
+Q-S9b-u2-1 to Q-S9b-u6-5).
+S9a DONE: the kernel lowering to
 Wasm with `outcome` as the first T1 entry and no crypto: the run-time
 `elim`, the bounded walk, the input ABI (the exported memory and a host
 region with a count word and the elements for each list), `Amount` and
@@ -166,11 +174,11 @@ the crypto prelude in Wasm).
 | 2026-11-08 | Q-S8a-4 "(a) Native field mul": a C builtin for the Fe CIOS multiply. The guest `feMul` stays the spec, and oracle rows compare the builtin with it. |
 | 2026-11-08 | Q-S8a-5 "(a) Raise cap to 64": `ENTRY_PARAMS_MAX` is 64 (`src/front/check.h`), so the curve rows stay full-equality rows. No fuel or arena change. |
 | 2026-11-08 | Q-S8a-6 "(a) Builtin feMulC, lower as guest feMul, fixed 64": `feMulC md a b` (`OP_FE_MUL`, `RULE_FE_MUL`, `VIS_WORD`: a guest program gets `REFUSE_WORD`). The C CIOS is in `src/front/eval.c`, and one call charges 64 eval steps. The lowering applies the domain def `feMul` to the arguments and lowers the result, so Wasm runs the spec (`test/ir/femul.lang` compares the two paths). |
-| 2026-11-08 | Q-S8a-7 "(a) Native scalar mul": `ptMulC md k p` (`OP_PT_MUL`, `RULE_PT_MUL`, `VIS_WORD`) is a C builtin for `ptMul`. The guest `ptMul` stays the spec, oracle rows compare the two, and Wasm runs the spec. Asked with the s7 numbers: one `schnorrCheck` cost 6352241 steps and 519 MiB, so a `checkCert` of 2 or more members did not fit one eval. |
+| 2026-11-08 | Q-S8a-7 "(a) Native scalar mul": `ptMulC md k p` (`OP_PT_MUL`, `RULE_PT_MUL`, `VIS_WORD`) is a C builtin for `ptMul`. The guest `ptMul` stays the spec, and oracle rows compare the two. Q-S9-4 (a) changes the Wasm route: from S9b, Wasm runs an emitted kernel (`src/wasm.c`), not the spec. Asked with the s7 numbers: one `schnorrCheck` cost 6352241 steps and 519 MiB, so a `checkCert` of 2 or more members did not fit one eval. |
 | 2026-11-08 | Q-S8a-8 "(a) Kernel wEq rule": `wEq x y` gives `inr unit` when x and y have the same form, also for open words (`word_same` in `src/front/eval.c`, a bounded structural test). `feEqRefl` proves `feEq a a` is `inr unit` for an open a, and `p3Slash` uses it, so P3 stays an open law on an Fe tag. The rule is in `src/front/eval.c`, not in `check.c`, because the check only builds the Core term. |
 | 2026-11-08 | Q-S8a-9 "(a) Closed-only unfolding": the sealed defs `hsMsg` and `schnorrCheck` unfold only on closed arguments. On an open argument the application stays neutral (`OP_DEF_APP`), and conversion compares it by the def and the arguments. The eval rows do not change, and the proof field `eaOk` (Q-S7-4 (a)) stays. |
 | 2026-11-09 | Q-S8a-10 "(a) Memo of closed sealed applications": the machine keeps a memo of each closed sealed application (the def and the arguments). Each distinct `hsMsg` or `schnorrCheck` value is computed one time in a langc run, and the list-bound walk and the eval rows use the memo. The memo-ok rule: a sealed def whose body reaches a `LIST_BOUNDS` family gets no memo, so a memo hit hides no list from the bound check. |
-| 2026-11-09 | Q-S8b-1 "(a) C pairing builtin": the pairing check is the C builtin `pairCheckC` (`VIS_WORD`). The guest tower, the Miller loop and the final exponentiation are the spec, and Wasm runs the spec (OI-17). |
+| 2026-11-09 | Q-S8b-1 "(a) C pairing builtin": the pairing check is the C builtin `pairCheckC` (`VIS_WORD`). The guest tower, the Miller loop and the final exponentiation are the spec. Q-S9-4 (a) changes the Wasm route: from S9b, Wasm runs an emitted kernel (`src/wasm.c`), not the spec (OI-17). |
 | 2026-11-09 | Q-S8b-2 "(a) Groth16": the verifier is Groth16 on BN254: an MSM on G1 with `ptMulC`, then one check of 4 pairs. |
 | 2026-11-09 | Q-S8b-3 "(b) Real Noir proofs now": the golden proofs are real proofs of Noir circuits. |
 | 2026-11-09 | Q-S8b-4 "(b) All three now": `elgVrf`, `outcomeVrf` and `shareVrf` are all built at S8b. |
@@ -202,6 +210,48 @@ the crypto prelude in Wasm).
 | 2026-11-11 | Q-S9-7 "(a) Kit wrapper file (Recommended)": a new kit file (`domain/t1.lang`) has one wrapper def for each T1 entry. S9a adds `outcomeT1 : Flag -> Amount -> Bids -> Outcome` (flag 0 = firstPrice, 1 = secondPrice). The kernel gets two new parameter kinds only: `Amount` = one i64, and a bounded list family = the host region. The Wasm export is the wrapper name. |
 | 2026-11-11 | Q-S9-8 "(a) Edit old run-wasm.mjs (Recommended)": a memory-write and out-word read form in the old node runner, a list argument form in `langc eval`, and a new rows section in the old test/gate.sh. No new harness file. |
 | 2026-11-11 | Q-S9-39 (a): the lowering refuses (`REFUSE_LOWER`, one diag) an entry named `memory` only when the module has a host-form entry. A module with no host-form entry keeps `def memory`. No old module changes bytes; the export name `memory` stays. |
+| 2026-11-11 | Q-S9-4 "(a) Emitted kernels (Recommended)": each primitive (Poseidon, Keccak-256, G1 add and mul, the pairing check) is a C builtin in the evaluator and an internal Wasm function that `src/wasm.c` emits. The guest defs stay the spec; oracle rows tie the C to the spec. This changes Q-S8a-7 (a) and Q-S8b-1 (a). The kernels use a fixed scratch area with no static heap growth. (USER, S9b s1) |
+| 2026-11-11 | Q-S9-9 "(b) All five in S9b": admit, slash, release, authorize and amendCheck in one S9b commit, as Q-S9-5 (a) says. Not the recommendation ("(a) Pairing in a later slice"). (USER, S9b s1) |
+| 2026-11-11 | Q-S9-10 "(a) amendCheckT1 (Recommended)": the wrapper and the Wasm export are `amendCheckT1`. The T1 list of section 8.2 says `amendCheck`. (USER, S9b s1) |
+| 2026-11-11 | Q-S9-11 "(b) Do it in S9b": `src/front/eval.c` skips an `ih` that the step does not use, and the eval Amount limit goes up from 16. Not the recommendation ("(a) Keep it open"). The S9b s7 measure gave a composed limit of 498 (`EVAL_DEPTH` at 499); the USER ruling (b) of s7 sets `EVAL_AMOUNT_MAX` to 256. (USER, S9b s1 and s7) |
+| 2026-11-12 | Q-S9b-1 "(a) Wrapper re-checks (Recommended)": each T1 wrapper runs a guest decision of its laws on the run-time inputs: G1 (distinct members, f < t), G2 (t + f <= n), G3 (n + f < ta + ta) and the deadline order (`prStampEnd < prRelease`) on each Params or Committee. `releaseT1` also runs `checkCert` of `openMsg` at `prRelease` (P2). When a law fails, the entry gives the status 2 before the entry body runs. Not selected: "(b) Trusted host input", "(c) Re-check P2 only". (USER, S9b s2) |
+| 2026-11-12 | Q-S9b-2 "(a) Fixed slots (Recommended)": the S9b entries take no scalar parameters. Each parameter, in binder order, has a fixed slot in the host region: a record = its leaf words; a list = a count word + 1024 elements of fixed word size, also inside a record. Results: `Verdict` = 2 out words (tag, reason), the authorize flag = 1 word, the release `Bids` = an out-list slot (count + 1024 words). The heap base moves past the slots. `outcomeT1` keeps the S9a form. This extends Q-S9-1 (a) and Q-S9-6 (a). Not selected: "(b) One serialized stream", "(c) Flatten + 1-word lists". (USER, S9b s2) |
+| 2026-11-12 | Q-S9b-u2-1 "(a) C in eval.c, any consts (Recommended)": `src/front/eval.c` computes `keccakFC` and `poseidonPermC` in C for any constant list. `src/crypto` is not linked into `langc`; `build/cryptotool` stays the independent known-answer oracle. This replaces the S9b s2 link note. (USER, S9b s8) |
+| 2026-11-12 | Q-S9b-u2-2 "Switch callers (Recommended)": `kcHash160` calls `keccakFC` and `poseidon2` calls `poseidonPermC`. `keccakF` and `poseidonPerm` stay the spec. (USER, S9b s8) |
+| 2026-11-12 | Q-S9b-u3a-1 "Top of memory (Recommended)": the kernel scratch is a fixed area above the largest heap bound (4096 bytes). Only a module with a kernel gets these pages. The heap bases, the host ABI and the bytes of a module with no kernel do not change. (USER, S9b s15) |
+| 2026-11-12 | Q-S9b-u3a-2 "Two units (Recommended)": u3a1 = the kernel route, Fe, `keccakFC` and `poseidonPermC`; u3a2 = G1 (`ptMulC`). (USER, S9b s15) |
+| 2026-11-12 | Q-S9b-u3a-3 "node + wasmtime (Recommended)": the gate runs the kernel rows through node and wasmtime and compares both with `langc eval`. The old rows stay node only. (USER, S9b s15) |
+| 2026-11-12 | Gate MK1 (USER ruling (2) of s22) "Add a feMulC row": the gate gets `feMulC` rows with inputs that make the Montgomery result >= m. Thus `fe_mul` kills the mutant MK1 directly. Then the MK1 mutation check and the gate run again with the new counts. (USER, S9b s22) |
+| 2026-11-12 | Gate CPU (USER ruling of s26): the gate run of u3a1 is for correctness only. The gate rc and the cmp rc decide u3a1. The CPU of that run is a number from a loaded machine. The clean CPU re-measure (USER ruling (1) of s22) stays open for a quiet machine and does not block the next unit. The 2026-11-14 Gate CPU row closes it. (USER, S9b s26) |
+| 2026-11-14 | Q-S9b-u3b-1 "64 KiB, pairing only (Recommended)": the scratch is 65536 bytes only in a module with the pairing kernel. Other modules keep 4096 bytes and their bytes. (USER, S9b s33) |
+| 2026-11-14 | Q-S9b-u3b-2 "One unit, W1 in steps (Recommended)": one u3b unit: the tower, then the Miller loop and the G1 and G2 checks, then the final exponentiation and the `pairCheckC` arm. (USER, S9b s33) |
+| 2026-11-14 | Q-S9b-u3b-3 "EIP-197 + g16, 1 case each (Recommended)": the 6 EIP-197 vectors, pcYes, pcNo and one g16 row, measured first. The measured gate add (130.7 s CPU) was above the 105 s limit, so Q-S9b-u3b-7 was asked. (USER, S9b s33) |
+| 2026-11-14 | Q-S9b-u3b-4 "Guard, fail closed (Recommended)": the pairing kernel compares the md modulus limbs and n0 with BN_P and BN_N0; a mismatch returns `inl` (no). `langc eval` gives an internal error there, so no differential row has it. (USER, S9b s33) |
+| 2026-11-14 | Q-S9b-u3b-5 (a) (default): `builtin_spec` and its comment are deleted from `src/front/lower.c`, because no caller remains. (default, S9b s38) |
+| 2026-11-14 | Q-S9b-u3b-6 (a) (default): each pairing row has one Word parameter a (8 cases). Limb 0 of the first G1 x is `wAdd a L0`, and the case a = 0 is the vector. (default, S9b s39) |
+| 2026-11-14 | Q-S9b-u3b-7 "(b)": the pairing rows are in their own file `test/ir/pairing.lang`; `test/ir/kernel.lang` keeps the other kernel rows. The gate add after the split is 24.52 s CPU. (USER, S9b s40) |
+| 2026-11-14 | Gate CPU: the s41 run (941.6 s of children CPU at load 27 to 29, below the 1050 s budget) closes the clean re-measure of the s22 ruling. The number of record is 941.6 s. (USER, S9b s42) |
+| 2026-11-15 | Q-S9b-u4-1 "Sum Unit R (Recommended)": a T1 wrapper with a law has the result `Sum Unit R`. `inl unit` (a law fails) gives the status 2 with no out word; `inr r` gives the status 0 with the out form of r. (USER, S9b s44) |
+| 2026-11-15 | Q-S9b-u4-2 "No new kernel (Recommended)": the guest `g16Verify` lowers on the `ptMulC` and `pairCheckC` kernels. (USER, S9b s44) |
+| 2026-11-15 | Q-S9b-u4-3 "1024, measure first (Recommended)" (OI-26): each list keeps the bound 1024 (Q-S9-3 (a)). The measure stopped: a `checkCert` of 1024 entries needs about 62 times `IR_HEAP_WORDS_MAX`, which gave DEC-11 and DEC-12. (USER, S9b s44) |
+| 2026-11-15 | Q-S9b-u4-4 "Split, hand build (Recommended)": u4a = the fixed-slot entry form with the status 1 and 2; u4b = the `g16Verify` lowering and the eval argument text. (USER, S9b s44) |
+| 2026-11-15 | Q-S9b-u4a-1 "Cell = all head fields (Recommended)": a list cell is the slots of each cons field before the tail, in order. A Certificate cell is 40 words. (USER, S9b s45) |
+| 2026-11-15 | Q-S9b-u4a-2 "Sealed A = slots of A (Recommended)": `Sealed A` has the slots of A, for the Sealed family only. (USER, S9b s45) |
+| 2026-11-15 | Q-S9b-u4a-3 "LIST_BOUNDS row (Recommended)": `Certificate` gets a `LIST_BOUNDS` row with the bound 1024. A closed Certificate with more than 1024 entries gives `REFUSE_BOUND` (`test/check/bound-cert.lang`). (USER, S9b s46) |
+| 2026-11-25 | Q-S9b-u4b-1 "(b)": the emit in `src/wasm.c` reuses locals, so `slashT1` stays below `WASM_LOCALS_MAX` (50000). A larger limit alone fails: `wasm-validate` and the Wasm JS API refuse a function with more than 50000 declared locals (DEC-13). (USER, S9b s71) |
+| 2026-11-26 | Q-S9b-u5-1 "szAdd word add (Recommended)": `szAdd` of two run-time Size words lowers to one `i64` add (`src/front/lower.c`). (USER, S9b s85) |
+| 2026-11-26 | Q-S9b-u5-2 "Both p and amTo (Recommended)": `amendCheckT1` checks the laws of p and of `amTo a`. (USER, S9b s85) |
+| 2026-11-26 | Q-S9b-u5-3 "Plain Verdict (Recommended)": `slashT1` returns a plain `Verdict`, with the status 0 only. (USER, S9b s85) |
+| 2026-11-26 | Q-S9b-u5-4 "u5a + u5b (Recommended)": u5a = the `szAdd` lowering and the 5 wrappers in `domain/t1.lang`; u5b = the differential, status 2, no-trap and heap rows and the gate. (USER, S9b s85) |
+| 2026-11-26 | Q-S9b-u5b-1 (a) (default): a slot entry has an eval leg and a node leg only, with no wasmtime leg. (default, S9b s92) |
+| 2026-11-26 | Q-S9b-u5b-2 "(c) then (b)": the node leg of the T1 rows runs Liftoff only (`--liftoff --no-wasm-tier-up`) below the 4 GB limit. The `admitT1` node leg runs on its own module (the admitT1 entry only). (USER, S9b s91) |
+| 2026-11-27 | Q-S9b-u5b-3 "(a)": `MODULE_MAX` in `test/notraptool.c` is 1 << 23 (8 MiB). The module of `domain/t1.lang` has 4090874 bytes. (USER, S9b s94) |
+| 2026-11-29 | Q-S9b-u5b-4 "(a)": the gate drops the grid cases of each entry whose ir head has `slot bytes`. The T1 D rows test these entries. (USER, S9b s95) |
+| 2026-11-29 | Q-S9b-u6-1 (a) (default): the S9b mutation check runs the 31 earlier mutants again on the final tree, plus the new u6 mutants. (default, S9b s96) |
+| 2026-11-29 | Q-S9b-u6-2 (a) (default): the gate has the fixed-want row `eval pairing.lang g16E 0w = 1` (`test/gate.sh`), which kills the mutant MG1. (default, S9b s97) |
+| 2026-11-29 | Q-S9b-u6-3 (a) (default): no guest fold has an unused `ih`, so the mutant AM2 is a recorded survivor. (default, S9b s96) |
+| 2026-11-29 | Q-S9b-u6-4 (a) (default): `test/ir/slot.lang` has the probe entries pSb and pBl, each with a D row at the count 1025 (the status 1), for SealedBids and Ballots. (default, S9b s99) |
+| 2026-11-29 | Q-S9b-u6-5 (a) (default): the 12 kernel mutants run a gate block with only `test/ir/kernel.lang` and `test/ir/pairing.lang` in the Wasm loop. (default, S9b s100) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -424,7 +474,7 @@ hint at A2.
 | Code | When | Source |
 |---|---|---|
 | `REFUSE_PARTIAL` | A partial kit word. | R0 |
-| `REFUSE_BOUND` | A committee or a bid list larger than the target bound: a closed `Bids` value with more than 1024 bids (Q-S4-6 (a)), a closed `Members` value with more than 1024 members (Q-S5-7 (a)), a closed `SealedBids` or `Handles` value with more than 1024 entries (Q-S6-7 (a)), or a closed `Ballots` value with more than 1024 ballots (Q-S7-10 (a)). | R0 |
+| `REFUSE_BOUND` | A committee or a bid list larger than the target bound: a closed `Bids` value with more than 1024 bids (Q-S4-6 (a)), a closed `Members` value with more than 1024 members (Q-S5-7 (a)), a closed `SealedBids` or `Handles` value with more than 1024 entries (Q-S6-7 (a)), a closed `Ballots` value with more than 1024 ballots (Q-S7-10 (a)), or a closed `Certificate` value with more than 1024 entries (Q-S9b-u4a-3). | R0 |
 | `REFUSE_AMOUNT` | An `Amount` operation other than compare, select, max, second max. | R0, Q-S0-1 |
 | `REFUSE_FORMER` | A type constructor that is not CM or CC. | R1 |
 | `REFUSE_FIXPOINT` | General recursion (rule R3: a def uses itself or a later def), or `Params` that authorize themselves (an `eaOk` field of `enAmend` that does not check). The kit code `REFUSE_REC` is renamed. | R1, G5, Q-S7-6 (a) |
@@ -517,7 +567,7 @@ eligibility witness; the canonical coordinate check.
 ### 8.2 The five targets
 
 - T1 (primary): one Wasm module for `admit`, `slash`, `release`,
-  `outcome`, `authorize`, `amend`, `paramsAt` and `replay`. `gaveld` reads
+  `outcome`, `authorize`, `amendCheck`, `paramsAt` and `replay`. `gaveld` reads
   a log, the bids and the certificates, runs the module and prints the
   verdicts. The crypto is in the module: the guest prelude of section
   4.2 (Q-S0-13 (b), Q-S1-3 (b), Q-S1-4 (b)). `gaveld` has no crypto code
@@ -661,8 +711,8 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S8a | Poseidon circomlib t=3, keccak-256, `Pt1` with a Jacobian scalar multiply, `schnorrCheck`, `party (ptKey : Pt1)`, the certificate entry (ctR, ctS), the message words poseidon2(tag, poseidon2(x, y)), oracle rows in `test/crypto/crypto.lang`, `schnorr.c` from ratify-lang (closes OI-25 and OI-30). Built (Q-S8a-1 (a) to Q-S8a-10 (a)): the builtins `feMulC` and `ptMulC`; keccak-256 (`keccakF`, `kcChallenge`); Poseidon (`poseidon2`, the constants as data); `Pt1` and `ptMul`; `schnorrCheck` (the C check `sc_verify` is in `test/cryptotool.c`; there is no `schnorr.c` copy); `szToFe`, `hsMsg`, `hsOf`; the fixtures; the switch of `Hash` (Fe tag), `Party` (Pt1 key) and `Certificate` (signed entries); `szPair` and `szTri` out; the open `wEq` rule, the sealed defs and the memo. Gate: 501 oracle rows with 0 mismatches, 190 check refusals, 152 evals, 42 Wasm modules, 1910 differential cases, about 400 to 650 s. Mutants: 9 of 9 KILLED. | DONE |
 | S8b | The crypto prelude part 2 (Q-S1-4 (b)): the BN254 pairing and the Noir verifier (`elgVrf`, the outcome proof, the TFHE share proof); the run time (OI-17). Built (Q-S8b-1 (a) to Q-S8b-20 (a)): the C builtin `pairCheckC` with the on-curve and G2 subgroup checks; the guest spec (the tower Fp2, Fp6 and Fp12, the Miller loop, the final exponentiation, `pairCheck`; `mdGate2` keeps the spec stuck at check time); `g16Verify` (sealed; the MSM with `ptMulC`, then one check of 4 pairs) with the families `G16Vk`, `G16Pubs` and `G16Ics`; the keys `eligVk`, `outcomeVk` and `shareVk` as domain data; `EligibilityProof := elgProof (epA : Pt1) (epB : Pt2) (epC : Pt1)` and `elgVrf` on Groth16 (closes OI-28); `OutcomeProof` with `outcomeVrf`, and `ShareProof` with `shareVrf`; the golden files in `test/noir/` (the Alg 2 eligibility circuit with 2 proofs, stub outcome and share circuits; the generation tools are not in the gate); `build/cryptotool noir NAME DIR` (the C Groth16 check and the key converter); the C pairing oracle with the EIP-197 known answers of revm-precompile 32.1.0; a fresh fuel for each declaration and `EVAL_FUEL_STEPS` 40M; the examples use the golden statements. There is no `amToFe` word: `outcomeVrf` is the fifth `Amount` reader. Gate: 537 oracle rows with 0 mismatches, `noir: 4 golden proofs passed`, 192 check refusals, 152 evals, 42 Wasm modules, 1910 differential cases, about 420 to 630 s of CPU time for one run. Mutants: 29 of 29 KILLED. New open items: OI-37, OI-38, OI-39. | DONE |
 | S8c | The crypto prelude part 3: ChaCha20 and the seed input (Q-S1-10 (a)), the MPC output check. Built (Q-S8c-2 to Q-S8c-5): ChaCha20 of RFC 8439 as guest defs over `Word` (`CcSt`, `ccQr`, `ccDbl`, `ccRounds`, `ccBlock`, `ccBlockOf`; no C builtin); the family `Seed` (`seed8`, 8 Words) and `sdExpand` (key = the seed, counter = the block index, nonce = (stream tag, 0, 0)); `ccGate` keeps a block stuck at check time while the first seed word is open; the C ChaCha20 oracle in `test/cryptotool.c` with the RFC 8439 known answers of the sections 2.1.1, 2.3.2 and 2.4.2, and 34 rows in `test/crypto/chacha.lang`; `outcomeAtt`, the n-of-n attestation check of the MPC output (each member signs the outcome message hsMsg (3, auction tag, hsMsg (4, winner handle, price)); it rejects noncanonical winner handles and is the sixth `Amount` reader); the fixture OuA and 10 rows in `test/crypto/att.lang`. The checker, the lowering and the Wasm entry do not change. Gate: 581 oracle rows with 0 mismatches; the other counts are the S8b counts. Mutants: 7 of 8 KILLED (M1 `ccRn10` with 9 steps, M2 a rotate of `ccQr`, M3 the argument order of `sdExpand`, M5 a rotate of the C oracle, A1 `mbLen` to `cmT`, A2 the price out of the message, A3 the tag 3 to 1); no gate row sees M4 (`ccGate` with `wEq w w`, OI-43). New open items: OI-40 to OI-45. | DONE |
-| S9a | T1 part 1a (Q-S9-5 (a)): the kernel lowering to Wasm with `outcome` as the first entry, no crypto. Built (Q-S9-1 to Q-S9-3, Q-S9-6 to Q-S9-8, Q-S9-39): the run-time `elim`, the bounded walk, the input ABI (the exported memory and the host region), `Amount` and `Size` as one `i64` word (`amSucc` on a run-time Amount gives `REFUSE_LOWER`), the status (1 = a list count above 1024) and the out words, the kit wrapper `outcomeT1` in `domain/t1.lang`, the refusal of an entry named `memory` in a module with a host-form entry, a list argument form in `langc eval`, and the host form in `test/run-wasm.mjs`. Gate: 48 Wasm modules valid, 2747 differential cases, 18 differential and 5 golden T1 rows, all with 0 mismatches; 8 ir refusals. Mutants: 15 of 17 KILLED (M1 to M10, M10b, M12, M13, M15, M16); M11 (the walk stop) and M14 (the `VAL_PI` item) are accepted survivors. | DONE (commit pending) |
-| S9b | T1 part 1b: admit, slash, release, authorize and amendCheck as T1 entries (the crypto prelude in Wasm); asks the draft Q-S9-4 (the pairing and the heavy prelude in Wasm) and the entry name (`amend` or `amendCheck`). | NEXT |
+| S9a | T1 part 1a (Q-S9-5 (a)): the kernel lowering to Wasm with `outcome` as the first entry, no crypto. Built (Q-S9-1 to Q-S9-3, Q-S9-6 to Q-S9-8, Q-S9-39): the run-time `elim`, the bounded walk, the input ABI (the exported memory and the host region), `Amount` and `Size` as one `i64` word (`amSucc` on a run-time Amount gives `REFUSE_LOWER`), the status (1 = a list count above 1024) and the out words, the kit wrapper `outcomeT1` in `domain/t1.lang`, the refusal of an entry named `memory` in a module with a host-form entry, a list argument form in `langc eval`, and the host form in `test/run-wasm.mjs`. Gate: 48 Wasm modules valid, 2747 differential cases, 18 differential and 5 golden T1 rows, all with 0 mismatches; 8 ir refusals. Mutants: 15 of 17 KILLED (M1 to M10, M10b, M12, M13, M15, M16); M11 (the walk stop) and M14 (the `VAL_PI` item) are accepted survivors. | DONE |
+| S9b | T1 part 1b: admit, slash, release, authorize and amendCheck as T1 entries (the crypto prelude in Wasm). Built (Q-S9-4 (a), Q-S9-9 (b), Q-S9-10 (a), Q-S9-11 (b), Q-S9b-u2-1 to Q-S9b-u6-5): the C builtins `keccakFC` and `poseidonPermC`; emitted Wasm kernels for `feMulC`, `keccakFC`, `poseidonPermC`, `ptMulC` and `pairCheckC`, with a fixed scratch area (4096 bytes, 65536 bytes in a module with the pairing kernel); the eval Amount limit 256 (eval skips an `ih` that the step does not use); the fixed-slot entry form with the status 1 (a bound or tag guard) and the status 2 (a law fails, `Sum Unit R`); the T1 wrappers `admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` in `domain/t1.lang`; a closed `Certificate` with more than 1024 entries gives `REFUSE_BOUND` (Q-S9b-u4a-3); a slot entry with a list result writes the count word at byte 64 + 8 * S of the host region (S = the slot words before the out-list slot), then the elements, and the host reads the list only on the status 0 (on the walk status 1 the element words are partly written); an enum or `Sum Unit Unit` slot word at or above its constructor count gives the status 1, tested before the body. Gate GREEN (the CPU of record is 941.6 s, USER s42). Mutants: 40 KILLED, 3 recorded survivors (AM2, DEC8IDX, D4SUM). | DONE (commit pending) |
 | S9c | T1 part 1c: paramsAt and replay (the Log). | |
 | S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. | |
 | S11 | T5: the JSON report, `docs/REPORT-JSON.md`. | |
@@ -755,8 +805,11 @@ Design notes from S7:
 - OI-17 MEASURED in part at S8b (Q-S8b-1 (a)). With the C builtin
   `pairCheckC`, one closed `g16Verify` row takes 0.2 to 0.6 s of CPU time
   under the C99 interpreter. The guest spec of the pairing does not fit
-  the arena (OI-38), so its run time is not measured. S9b measures the Wasm
-  run of the spec.
+  the arena (OI-38), so its run time is not measured. Q-S9-4 (a) changes
+  the S9b route: Wasm runs an emitted pairing kernel, not the spec.
+  MEASURED at S9b (s78, the tool start included): one `g16Verify` row
+  (g16E) takes 0.26 to 0.28 s of CPU time in `langc eval`, 0.63 to 0.72 s
+  in wasmtime and about 1.7 s in node.
 - OI-18 The reason for a lost link, a late message or a bad message in
   member mode is fixed at S14c.
 - OI-19 From S18 each gate run needs the network and the USER test inputs
@@ -794,7 +847,9 @@ Design notes from S7:
   Q-S8-6 (a)).
 - OI-26 An open committee (an input) passes the check at any size; only a
   closed `Members` value with more than 1024 members gives `REFUSE_BOUND`
-  (Q-S5-7 (a)). The T1 entry bounds the open committee (S9b).
+  (Q-S5-7 (a)). S9b: each T1 list input keeps the bound 1024 (Q-S9b-u4-3),
+  and a count above it gives the status 1. A closed `Certificate` with
+  more than 1024 entries gives `REFUSE_BOUND` (Q-S9b-u4a-3).
 - OI-27 CLOSED at S6. `Params` has the deadline fields `prSlot`,
   `prStampEnd` and `prRelease` and the proof field `prOrder`, and `release`
   takes an `Opening` with the proof field `opOk` (Q-S6-1 (b), Q-S6-2 (a)).
@@ -829,8 +884,9 @@ Design notes from S7:
 - OI-38 A full guest pairing (`pairCheck`) does not fit the 1 GiB arena of
   the evaluator. The gate compares the spec with the C oracle on value
   rows and short chain rows (`test/crypto/pair-spec.lang`), and
-  `g16Verify` calls `pairCheckC`. A Wasm run of the spec needs an arena
-  reset or a larger limit (S9b, OI-17).
+  `g16Verify` calls `pairCheckC`. S9b does not run the spec in Wasm: Wasm
+  runs an emitted pairing kernel (Q-S9-4 (a), OI-17), so the 1 GiB arena
+  limit stays.
 - OI-39 The Groth16 keys in `domain/domain.lang` and `test/noir/` are for
   tests only (Q-S8b-10 (a)): the phase-2 entropy is fixed, so the setup
   gives no soundness against a person who knows it. The outcome and share

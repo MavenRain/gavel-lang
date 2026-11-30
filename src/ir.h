@@ -84,8 +84,29 @@ typedef enum {
   IR_STMT_WHILE,  /* counter := expr; run body while counter > 0 and local != 0,
                      counter decreasing by 1 at each run; body sets local */
   IR_STMT_RETURN, /* return expr */
-  IR_STMT_STORE   /* S9a: out word local := expr (the host form) */
+  IR_STMT_STORE,  /* S9a: out word local := expr (the host form) */
+  IR_STMT_KERNEL, /* S9b u3a: local := the address of a new result region of
+                     IR_KERNEL_WORDS (counter) words, then kernel counter
+                     (expr, fields) writes each word of the region */
+  IR_STMT_POKE    /* S9b u4a W2 (DEC-8): the word at the byte address expr :=
+                     fields[0] (field_count 1) */
 } IrStmtKind;
+
+/* S9b u3a (USER ruling Q-S9-4 (a)): the counter of an IR_STMT_KERNEL names
+   the C builtin that the kernel computes. The arguments are expr, then the
+   fields, in the builtin order: feMulC md a b; keccakFC rcs s;
+   poseidonPermC md mx rcs s; S9b u3a2: ptMulC md k p. The result region:
+   an Fe is 9 words; a KState is 26 + 25 x 3 = 101 words (Lane i at word 26
+   + 3 i); a PsState is 4 + 3 x 9 = 31 words; a Pt1 is 3 + 2 x 9 = 21 words
+   (Fe x at word 3, Fe y at word 12). */
+/* S9b u3b: IR_KERNEL_PAIR_CHECK = pairCheckC md ps; the result is a Sum
+   Unit Unit of 2 words (word 0 = the tag, 0 = inl = no, 1 = inr = yes; word
+   1 = 0). */
+enum { IR_KERNEL_FE_MUL, IR_KERNEL_KECCAK_F, IR_KERNEL_POSEIDON_PERM, IR_KERNEL_PT_MUL, IR_KERNEL_PAIR_CHECK };
+#define IR_KERNEL_WORDS(k)                                                                              \
+  ((k) == IR_KERNEL_FE_MUL ? 9u : (k) == IR_KERNEL_KECCAK_F ? 101u : (k) == IR_KERNEL_PT_MUL ? 21u \
+   : (k) == IR_KERNEL_PAIR_CHECK                             ? 2u                                    \
+                                                             : 31u)
 
 struct IrStmt {
   IrStmtKind kind;
@@ -98,6 +119,10 @@ struct IrStmt {
   IrBlock otherwise;
   const IrBlock *arms;
   size_t arm_count;
+  int reset;    /* S9b DEC-11b: REPEAT and WHILE: != 0 = local top keeps the
+                   heap top (Wasm global 0) before the loop, and each step
+                   sets the heap top back to it */
+  uint32_t top; /* S9b DEC-11b: that local */
 };
 
 /* The largest heap bound: 1 GiB of 8-byte words, the arena limit of langc

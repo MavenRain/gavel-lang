@@ -23,7 +23,7 @@ enum { WASM_OPS(NOTRAP_ENUM) };
 #undef NOTRAP_ENUM
 
 enum {
-  MODULE_MAX = 1 << 20, /* the largest module: 1 MiB */
+  MODULE_MAX = 1 << 23, /* the largest module: 8 MiB (S9b u5b, t1.wasm) */
   GUARD_LEN = 5,        /* the instructions of the divisor guard */
   SECTION_MEMORY = 5,
   SECTION_CODE = 10
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "notraptool: %s: cannot read the file\n", argv[1]);
     return 2;
   }
-  ok = r.end <= MODULE_MAX ? check_module(&r) : fail(&r, "the module is larger than 1 MiB");
+  ok = r.end <= MODULE_MAX ? check_module(&r) : fail(&r, "the module is larger than 8 MiB");
   if (ok) return 0;
   fprintf(stderr, "notraptool: %s: %s\n", argv[1], r.why == NULL ? "no reason" : r.why);
   return 1;

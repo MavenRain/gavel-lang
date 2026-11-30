@@ -42,7 +42,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `Path` proof fields of `Committee` and `Params`, checked by the kernel
   as types. A field that does not check gives `REFUSE_SAFETY` (G1),
   `REFUSE_CENSOR` (G2) or `REFUSE_FORK` (G3). A closed committee with more
-  than 1024 members gives `REFUSE_BOUND`.
+  than 1024 members gives `REFUSE_BOUND`. From S9b, a closed
+  `Certificate` with more than 1024 entries gives `REFUSE_BOUND` too
+  (Q-S9b-u4a-3, `test/check/bound-cert.lang`).
 - The sealed bid in `domain/domain.lang` (S6): `Slot`, `Height`, the
   deadline fields of `Params` (`prSlot`, `prStampEnd`, `prRelease`, and the
   proof field `prOrder`), `AucID`, `Root`, `Handle`, `Commitment`,
@@ -148,8 +150,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
 
 ## Remaining M0 work
 
-1. S9b to S22: the rest of the targets T1 to T5, A1 to A7 and the close.
-   S9a lowers `outcome` with no crypto (Q-S9-5 (a)); S9b comes next.
+1. S9c to S22: the rest of the targets T1 to T5, A1 to A7 and the close.
+   S9a lowers `outcome` with no crypto (Q-S9-5 (a)). S9b lowers `admitT1`,
+   `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` with the
+   crypto prelude as emitted Wasm kernels (Q-S9-4 (a)). S9c comes next.
 
 ## Known limits
 
@@ -162,10 +166,21 @@ pending). The next slice is S9: the Wasm module with the prelude.
 - `Amount` is a unary family in the checker and the evaluator. The S9a
   lowering makes it one `i64` word. `amSucc` on a run-time Amount refuses
   (`REFUSE_LOWER`), because a word wraps at 2^64 and the unary spec does
-  not. `langc eval` takes a kit Amount from 0 to 16 (`docs/PLAN.md`
-  OI-21).
+  not. `langc eval` takes a kit Amount from 0 to 256 (`EVAL_AMOUNT_MAX` at
+  `src/front/check.c:5506`; `docs/PLAN.md` Q-S9-11 and OI-21).
 - An open bid list passes the check at any length. The S9a entry
   `outcomeT1` bounds it: a count above 1024 gives the status 1 (OI-22).
+- An S9b slot entry with a list result writes the out list at byte
+  64 + 8 * S of the host region (S = the slot words before the out-list
+  slot): the count word, then the elements. The host reads the list only
+  on the status 0. On the walk status 1 the element words are partly
+  written.
+- In an S9b slot entry, an enum or `Sum Unit Unit` slot word at or above
+  its constructor count gives the status 1. The entry tests it before the
+  body, so the status 0 means that the input decodes to a typed value.
+- In an S9b slot entry, `szAdd` lowers to one `i64` add. The add wraps
+  for a host `Size` word at or above 2^63. The host must keep each `Size`
+  word below 2^63 (`src/front/lower.c:1447`, Q-S9b-u7-6 (a)).
 - The kernel signature slot is `DaoOutcome`, not `Outcome` (OI-23).
 - `hsMsg`, `schnorrCheck` and `g16Verify` are sealed: on an open argument
   they do not unfold, so a law cannot look inside them (Q-S8a-9 (a)). The

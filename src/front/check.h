@@ -14,6 +14,9 @@
    no parameter, no recursive field, one word for each field, and
    ENTRY_OUT_WORDS_MAX out words or less. */
 #define ENTRY_OUT_WORDS_MAX 8u
+/* S9b u4a (D1, D2): the largest slot word count of a slot entry: the slot
+   bytes fit 32 bits. */
+#define ENTRY_SLOT_WORDS_MAX 0x1FFFFFFFu
 typedef struct {
   uint32_t param_count;
   int param_flag[ENTRY_PARAMS_MAX];
@@ -25,10 +28,28 @@ typedef struct {
   uint32_t list_count;
   int result_flag;
   int result_option;
+  /* S9b u4a W2 (D4): the result of a slot entry is `Sum Unit Unit`: 1 out
+     word, its tag. result_family is then 0. */
+  int result_sum;
+  /* S9b u4a W2 (D5): the result of a slot entry is `Sum Unit R` (R not Unit,
+     DEC-7): inl = the status 2 with no out word, inr = the out form of R.
+     The other result fields then tell the form of R. */
+  int result_status2;
+  /* S9b u4a W2 (DEC-8): the result of a slot entry is a list family: the
+     family + 1 (0 = no list result). Out word 0 = the count, and the out-list
+     slot after the slots holds the count word, then the element words. */
+  uint32_t result_list;
   /* S9a: out_words is the count of the out words of a host-form entry (0 =
      an old-form entry). result_family is its result family. */
   uint32_t out_words;
   uint32_t result_family;
+  /* S9b u4a (D1, D2): a slot entry has a parameter that is no S9a parameter
+     (a record, an enum, a list of records). Each parameter is then a slot:
+     param_slots is its slot words, slot_words is their sum, and param_list
+     and list_count are 0. An S9a entry has slot 0 and no slot words. */
+  int slot;
+  uint32_t param_slots[ENTRY_PARAMS_MAX];
+  uint32_t slot_words;
 } Entry;
 
 /* Checks the domain declarations, then the program, into M. Returns 1, or 0

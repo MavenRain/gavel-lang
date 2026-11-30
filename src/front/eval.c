@@ -34,7 +34,8 @@ static const char *const OP_NAMES[] = {
   [OP_W_ADD] = "wAdd", [OP_W_SUB] = "wSub", [OP_W_MUL] = "wMul", [OP_W_MULHI] = "wMulHi", [OP_W_AND] = "wAnd", [OP_W_OR] = "wOr", [OP_W_XOR] = "wXor",
   [OP_W_NOT] = "wNot", [OP_W_SHL] = "wShl", [OP_W_SHR] = "wShr", [OP_W_ROTL] = "wRotl", [OP_W_ROTR] = "wRotr", [OP_W_LT] = "wLt", [OP_W_EQ] = "wEq",
   [OP_FE_MUL] = "feMulC",
-  [OP_PT_MUL] = "ptMulC", [OP_PAIR_CHECK] = "pairCheckC"
+  [OP_PT_MUL] = "ptMulC", [OP_PAIR_CHECK] = "pairCheckC",
+  [OP_KECCAK_F] = "keccakFC", [OP_POSEIDON_PERM] = "poseidonPermC"
 };
 
 /* The number of arguments of each operation. VARIES: it comes from the
@@ -53,7 +54,7 @@ static const unsigned char OP_ARITY[] = {
   [OP_NAT_DIV] = 2, [OP_NAT_MOD] = 2, [OP_FM_LEN] = 2,
   [OP_WORD] = 0, [OP_W_ADD] = 2, [OP_W_SUB] = 2, [OP_W_MUL] = 2, [OP_W_MULHI] = 2, [OP_W_AND] = 2, [OP_W_OR] = 2, [OP_W_XOR] = 2,
   [OP_W_NOT] = 1, [OP_W_SHL] = 2, [OP_W_SHR] = 2, [OP_W_ROTL] = 2, [OP_W_ROTR] = 2, [OP_W_LT] = 2, [OP_W_EQ] = 2,
-  [OP_FE_MUL] = 3, [OP_PT_MUL] = 3, [OP_PAIR_CHECK] = 2,
+  [OP_FE_MUL] = 3, [OP_PT_MUL] = 3, [OP_PAIR_CHECK] = 2, [OP_KECCAK_F] = 2, [OP_POSEIDON_PERM] = 4,
   [OP_PROJ] = 1, [OP_KMAP] = 2, [OP_KMAP_OF] = VARIES, [OP_KMAP_GET] = 3, [OP_KMAP_SET] = 4,
   [OP_INTERVAL] = 0, [OP_TRANSP] = 3,
   [OP_SYSTEM] = VARIES, [OP_HCOMP] = 4, [OP_FIN] = 1, [OP_FIN_ADD] = 3,
@@ -599,8 +600,13 @@ static void seal_note(Machine *m, uint32_t index) {
    neutral applications and makes word operations. The checker and `langc
    eval` unfold them: these seals start in lower_program. Each of the four
    has all its binders at the start of its body, so that seal_apply finds
-   the last closure. */
-static const char *const LOWER_SEALED_DEFS[] = {"amLe", "amSelect", "amMax", "amMin"};
+   the last closure. S9b DEC-12b: szLe also; it has the amLe form and the
+   lowering gives a word compare. S9b u4b (Q-S9b-u4-2): szToFe also; the
+   lowering gives the Fe of a run-time Size (lower.c sz_to_fe). S9b u5a
+   (Q-S9b-u5-1): szAdd also; the lowering gives the i64 word add (lower.c
+   sz_add). With the three SEALED_DEFS, the count of seals is SEAL_MAX
+   (10). */
+static const char *const LOWER_SEALED_DEFS[] = {"amLe", "amSelect", "amMax", "amMin", "szLe", "szAdd", "szToFe"};
 
 void seal_lowering(Machine *m) {
   uint32_t i;
@@ -1156,6 +1162,34 @@ static const Value *fold_path_field(Machine *m, uint32_t family, const Value *co
 static const Value *fold_square(Machine *m, uint32_t family, const Value *const *cases, uint32_t ncases, const Value *x, const Value *s);
 static const Value *kan_closure4(Machine *m, ValKind kind, ClosTag tag, uint32_t field, uint32_t argc, const Value *x, const Value *y, const Value *z, const Value *w);
 
+/* S9b u1: 1 when the de Bruijn variable K occurs free in T. LAM, PI,
+   SIGMA, PLAM and PATHP bind one variable in B (as cell_closed in
+   check.c). A and ARGS are at the outer depth. */
+static int core_uses(const Core *t, uint32_t k) {
+  uint32_t i;
+  int binder;
+  if (t == NULL)
+    return 0;
+  if (t->kind == CORE_VAR)
+    return t->index == k;
+  binder = t->kind == CORE_PI || t->kind == CORE_SIGMA || t->kind == CORE_LAM || t->kind == CORE_PLAM || t->kind == CORE_PATHP;
+  if (core_uses(t->a, k) || core_uses(t->b, k + (uint32_t)binder))
+    return 1;
+  for (i = 0; i < t->argc; i++)
+    if (core_uses(t->args[i], k))
+      return 1;
+  return 0;
+}
+
+/* S9b u1: 1 when the step closure ACC does not use its binder, the ih of
+   a recursive field. Then elim_family and fold_family give the step the
+   field value in place of the ih, and do not compute the ih. The field is
+   closed when the scrutinee is closed, thus val_closed and seal_apply
+   still unfold the sealed defs. */
+static int ih_unused(const Value *acc) {
+  return acc->kind == VAL_LAM && acc->tag == CLOS_CORE && acc->body != NULL && !core_uses(acc->body, 0);
+}
+
 /* fold case... x over a domain family: the case of the constructor of X,
    applied to its fields. A recursive field and a path field (S4 item 14)
    arrive folded. CASES holds
@@ -1193,7 +1227,7 @@ static const Value *fold_family(Machine *m, uint32_t family, const Value *const 
   acc = cases[x->inst - base];
   for (i = 0; i < ctor->field_count && acc != NULL; i++) {
     field = x->args[fam->param_count + i];
-    acc = apply_value(m, acc, ctor->fields[i].recursive ? fold_family(m, field_sort(&ctor->fields[i], family), cases, ncases, field) : ctor->fields[i].path ? fold_path_field(m, family, cases, ncases, x, i) : field);
+    acc = apply_value(m, acc, ctor->fields[i].recursive ? (ih_unused(acc) ? field : fold_family(m, field_sort(&ctor->fields[i], family), cases, ncases, field)) : ctor->fields[i].path ? fold_path_field(m, family, cases, ncases, x, i) : field);
   }
   if (ctor->interval_count == 1u && acc != NULL)
     acc = fold_path(m, family, cases, ncases, x, acc);
@@ -1351,7 +1385,7 @@ static const Value *elim_family(Machine *m, uint32_t family, const Value *const 
     f = &ctor->fields[i];
     acc = apply_value(m, acc, x->args[p + i]);
     if (f->recursive && acc != NULL)
-      acc = apply_value(m, acc, elim_at(m, family, a, n, x->args[p + i]));
+      acc = apply_value(m, acc, ih_unused(acc) ? x->args[p + i] : elim_at(m, family, a, n, x->args[p + i]));
     if (f->path && acc != NULL)
       acc = apply_value(m, acc, kan_closure4(m, VAL_PLAM, CLOS_FOLD_PATH, family, 4u, x->args[p + i], x->args[p + f->ends[0]], x->args[p + f->ends[1]], stuck_elim(m, family, a, n)));
   }
@@ -3074,6 +3108,250 @@ static const Value *pair_check_c(Machine *m, const Value *const *a, uint32_t n) 
   return make(m, VAL_OP, ok && f12_is_one(&f) ? OP_INR : OP_INL, 0, 1, constant(m, OP_UNIT_VAL), NULL, NULL);
 }
 
+/* keccakFC and poseidonPermC (S9b, USER ruling Q-S9b-u2-1 (a)): the rounds
+   of the domain defs keccakF and poseidonPerm in C, for any list of round
+   constants. src/crypto is not linked: the Keccak round is a copy of the
+   text of src/crypto/keccak.c 37-58. */
+
+/* The value X of the OP call A when it is a constructor of ARGC fields. 0
+   when *OUT is the stuck operation or an error. */
+static int hash_ctor(Machine *m, Op op, const Value *x, uint32_t argc, const Value *const *a, uint32_t n,
+                     const Value **out) {
+  if (blocked(m, x, op, 0, 0, a, n, out))
+    return 0;
+  if (val_is(x, OP_HCOMP)) {
+    *out = val_op(m, VAL_STUCK, op, 0, 0, a, n);
+    return 0;
+  }
+  if (!val_is(x, OP_CTOR) || x->argc != argc) {
+    *out = internal(m, op == OP_KECCAK_F ? "a keccakFC argument that is not a Lane or a KState"
+                                         : "a poseidonPermC argument that is not a PsMds or a PsState");
+    return 0;
+  }
+  return 1;
+}
+
+/* The list node X of the OP call A: the number of its constructor in its
+   family (kcEnd 0, kcNext 1; psEnd 0, psFull 1, psPart 2). A node other
+   than the end has LEN fields. -1 when *OUT is the stuck operation or an
+   error. */
+static int hash_node(Machine *m, Op op, const Value *x, uint32_t len, const Value *const *a, uint32_t n,
+                     const Value **out) {
+  uint32_t tag;
+  if (blocked(m, x, op, 0, 0, a, n, out))
+    return -1;
+  if (val_is(x, OP_HCOMP)) {
+    *out = val_op(m, VAL_STUCK, op, 0, 0, a, n);
+    return -1;
+  }
+  tag = val_is(x, OP_CTOR) && x->inst < m->ctor_count && m->ctors[x->inst].family < m->family_count
+            ? x->inst - m->families[m->ctors[x->inst].family].first_ctor
+            : 3u;
+  if (tag > (op == OP_KECCAK_F ? 1u : 2u) || x->argc != (tag == 0u ? 0u : len)) {
+    *out = internal(m, op == OP_KECCAK_F ? "a keccakFC list that is not a KRcs" : "a poseidonPermC list that is not a PsRcs");
+    return -1;
+  }
+  return (int)tag;
+}
+
+/* The Lane X (lane lnLo lnHi) of the keccakFC call A into *V as
+   lnLo | lnHi << 32. 0 when *OUT is the stuck operation or an error. */
+static int lane_read(Machine *m, const Value *x, const Value *const *a, uint32_t n, uint64_t *v, const Value **out) {
+  if (!hash_ctor(m, OP_KECCAK_F, x, 2u, a, n, out) || blocked(m, x->args[0], OP_KECCAK_F, 0, 0, a, n, out) ||
+      blocked(m, x->args[1], OP_KECCAK_F, 0, 0, a, n, out))
+    return 0;
+  if (x->args[0]->kind != VAL_WORD || x->args[1]->kind != VAL_WORD) {
+    *out = internal(m, "a keccakFC lane field that is not a Word");
+    return 0;
+  }
+  *v = (uint64_t)(uint32_t)x->args[0]->nat | (uint64_t)(uint32_t)x->args[1]->nat << 32;
+  return 1;
+}
+
+/* V turned left by B bits, 0 < B < 64. */
+static uint64_t kc_rot(uint64_t v, unsigned b) {
+  return (v << b) | (v >> (64u - b));
+}
+
+/* One Keccak-f[1600] round with the round constant RC on the 25 lanes ST
+   (lane x + 5 y): theta, rho-pi, chi, iota (src/crypto/keccak.c 37-58). */
+static void kc_round(uint64_t *st, uint64_t rc) {
+  static const unsigned kc_rotation[24] = {1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14,
+                                           27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44};
+  static const unsigned kc_lane[24] = {10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4,
+                                       15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1};
+  uint64_t column[5];
+  uint64_t row[5];
+  uint64_t carried;
+  uint64_t held;
+  uint64_t theta;
+  unsigned x;
+  unsigned y;
+  unsigned step;
+  for (x = 0u; x < 5u; x++)
+    column[x] = st[x] ^ st[x + 5u] ^ st[x + 10u] ^ st[x + 15u] ^ st[x + 20u];
+  for (x = 0u; x < 5u; x++) {
+    theta = column[(x + 4u) % 5u] ^ kc_rot(column[(x + 1u) % 5u], 1u);
+    for (y = 0u; y < 25u; y += 5u)
+      st[y + x] ^= theta;
+  }
+  carried = st[1];
+  for (step = 0u; step < 24u; step++) {
+    held = st[kc_lane[step]];
+    st[kc_lane[step]] = kc_rot(carried, kc_rotation[step]);
+    carried = held;
+  }
+  for (y = 0u; y < 25u; y += 5u) {
+    for (x = 0u; x < 5u; x++)
+      row[x] = st[y + x];
+    for (x = 0u; x < 5u; x++)
+      st[y + x] = row[x] ^ (~row[(x + 1u) % 5u] & row[(x + 2u) % 5u]);
+  }
+  st[0] ^= rc;
+}
+
+/* keccakFC rcs s (S9b, USER ruling Q-S9b-u2-1 (a)): the domain def keccakF
+   in C. One Keccak-f[1600] round for each Lane of rcs, the first one first.
+   A neutral argument gives the stuck operation. One call charges 155 steps
+   for each round, one step for each 64-bit lane operation: theta 55 (20
+   column xors, 5 turns, 5 xors, 25 lane xors), rho-pi 24 turns, chi 75 (25
+   each of not, and, xor), iota 1. */
+static const Value *keccak_f_c(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out = NULL;
+  const Value *x = a[0];
+  const Value *s = a[1];
+  const Value *lanes[25];
+  const Value *w[2];
+  uint64_t st[25];
+  uint64_t rc = 0u;
+  uint64_t rounds = 0u;
+  uint32_t i;
+  int tag = 1;
+  if (!hash_ctor(m, OP_KECCAK_F, s, 25u, a, n, &out))
+    return out;
+  for (i = 0u; i < 25u; i++)
+    if (!lane_read(m, s->args[i], a, n, &st[i], &out))
+      return out;
+  while (tag != 0) {
+    tag = hash_node(m, OP_KECCAK_F, x, 2u, a, n, &out);
+    if (tag < 0 || (tag == 1 && !lane_read(m, x->args[0], a, n, &rc, &out)))
+      return out;
+    rounds += tag == 1 ? 1u : 0u;
+    x = tag == 1 ? x->args[1] : x;
+  }
+  if (!spend(m, 155u * rounds))
+    return NULL;
+  for (x = a[0]; x->argc == 2u; x = x->args[1]) {
+    if (!lane_read(m, x->args[0], a, n, &rc, &out))
+      return out;
+    kc_round(st, rc);
+  }
+  for (i = 0u; i < 25u; i++) {
+    w[0] = val_word(m, (uint32_t)st[i]);
+    w[1] = val_word(m, (uint32_t)(st[i] >> 32));
+    lanes[i] = val_op(m, VAL_OP, OP_CTOR, s->args[i]->inst, 0, w, 2u);
+  }
+  return val_op(m, VAL_OP, OP_CTOR, s->inst, 0, lanes, 25u);
+}
+
+/* psSbox: X to X^5 in place (3 Montgomery products, as the domain def). */
+static void ps_sbox(const PtMod *d, uint32_t *x) {
+  uint32_t s[8];
+  pt_fm(d, x, x, s);
+  pt_fm(d, s, s, s);
+  pt_fm(d, s, x, x);
+}
+
+/* psRow: MA X0 + MB X1 + MC X2 into T (3 Montgomery products, 2 adds). */
+static void ps_row(const PtMod *d, const uint32_t *ma, const uint32_t *mb, const uint32_t *mc, uint32_t x[3][8],
+                   uint32_t *t) {
+  uint32_t p[8];
+  uint32_t q[8];
+  pt_fm(d, ma, x[0], p);
+  pt_fm(d, mb, x[1], q);
+  pt_add(d, p, q, p);
+  pt_fm(d, mc, x[2], q);
+  pt_add(d, p, q, t);
+}
+
+/* One Poseidon round on ST with the constants C and the MDS matrix MX (row
+   by row): add C, the S-box on the 3 elements (FULL) or on element 0 only,
+   then the MDS product (psFullRound, psPartRound). */
+static void ps_round(const PtMod *d, uint32_t mx[9][8], uint32_t c[3][8], int full, uint32_t st[3][8]) {
+  uint32_t x[3][8];
+  uint32_t i;
+  for (i = 0u; i < 3u; i++) {
+    pt_add(d, st[i], c[i], x[i]);
+    if (full || i == 0u)
+      ps_sbox(d, x[i]);
+  }
+  for (i = 0u; i < 3u; i++)
+    ps_row(d, mx[3u * i], mx[3u * i + 1u], mx[3u * i + 2u], x, st[i]);
+}
+
+/* The 3 constants of the PsRcs node X (tag > 0) of the poseidonPermC call A
+   into C. 0 when *OUT is the stuck operation or an error. */
+static int ps_consts(Machine *m, const Value *x, const Value *const *a, uint32_t n, uint32_t c[3][8], const Value **out) {
+  return fe_limbs(m, OP_POSEIDON_PERM, x->args[0], a, n, c[0], out) &&
+         fe_limbs(m, OP_POSEIDON_PERM, x->args[1], a, n, c[1], out) &&
+         fe_limbs(m, OP_POSEIDON_PERM, x->args[2], a, n, c[2], out);
+}
+
+/* poseidonPermC md mx rcs s (S9b, USER ruling Q-S9b-u2-1 (a)): the domain
+   def poseidonPerm in C. One round for each item of rcs, the first one
+   first: psFull a b c is a full round, psPart a b c a partial round. The
+   values are in Montgomery form for the modulus md. A neutral argument gives
+   the stuck operation. One call charges 64 steps for each Montgomery
+   product (as pairCheckC): 18 for a full round (9 S-box, 9 MDS) and 12 for a
+   partial round (3 S-box, 9 MDS). */
+static const Value *poseidon_perm_c(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out = NULL;
+  const Value *x = a[2];
+  const Value *s = a[3];
+  const Value *el[3];
+  const Value *limb[8];
+  PtMod d;
+  uint32_t mx[9][8];
+  uint32_t st[3][8];
+  uint32_t c[3][8];
+  uint64_t full = 0u;
+  uint64_t part = 0u;
+  uint32_t i;
+  uint32_t j;
+  int tag = 1;
+  if (!fe_mod(m, OP_POSEIDON_PERM, a, n, d.m, &d.n0, &out) || !hash_ctor(m, OP_POSEIDON_PERM, a[1], 9u, a, n, &out) ||
+      !hash_ctor(m, OP_POSEIDON_PERM, s, 3u, a, n, &out))
+    return out;
+  for (i = 0u; i < 9u; i++)
+    if (!fe_limbs(m, OP_POSEIDON_PERM, a[1]->args[i], a, n, mx[i], &out))
+      return out;
+  for (i = 0u; i < 3u; i++)
+    if (!fe_limbs(m, OP_POSEIDON_PERM, s->args[i], a, n, st[i], &out))
+      return out;
+  while (tag != 0) {
+    tag = hash_node(m, OP_POSEIDON_PERM, x, 4u, a, n, &out);
+    if (tag < 0 || (tag > 0 && !ps_consts(m, x, a, n, c, &out)))
+      return out;
+    full += tag == 1 ? 1u : 0u;
+    part += tag == 2 ? 1u : 0u;
+    x = tag == 0 ? x : x->args[3];
+  }
+  if (!spend(m, 64u * (18u * full + 12u * part)))
+    return NULL;
+  for (x = a[2]; x->argc == 4u; x = x->args[3]) {
+    tag = hash_node(m, OP_POSEIDON_PERM, x, 4u, a, n, &out);
+    if (tag < 0 || !ps_consts(m, x, a, n, c, &out))
+      return out;
+    ps_round(&d, mx, c, tag == 1, st);
+  }
+  for (i = 0u; i < 3u; i++) {
+    for (j = 0u; j < 8u; j++)
+      limb[j] = val_word(m, st[i][j]);
+    el[i] = val_op(m, VAL_OP, OP_CTOR, s->args[i]->inst, 0, limb, 8u);
+  }
+  return val_op(m, VAL_OP, OP_CTOR, s->inst, 0, el, 3u);
+}
+
 static const Value *reduce_flag_if(Machine *m, const Value *const *a, uint32_t n) {
   const Value *out;
   if (blocked(m, a[0], OP_FLAG_IF, 0, 0, a, n, &out))
@@ -3668,6 +3946,8 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_FE_MUL:
   case OP_PT_MUL:
   case OP_PAIR_CHECK:
+  case OP_KECCAK_F:
+  case OP_POSEIDON_PERM:
   case OP_DEF_APP:
   case OP_NAT_SUB:
   case OP_NAT_EQ:
@@ -4666,6 +4946,10 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return pt_mul_c(m, a, n);
   case OP_PAIR_CHECK:
     return pair_check_c(m, a, n);
+  case OP_KECCAK_F:
+    return keccak_f_c(m, a, n);
+  case OP_POSEIDON_PERM:
+    return poseidon_perm_c(m, a, n);
   case OP_DEF_APP:
     return seal_spine(m, inst, a, n, 0);
   case OP_NONZERO_OF:

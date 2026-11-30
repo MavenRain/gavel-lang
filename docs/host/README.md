@@ -103,6 +103,16 @@ memory (see "Wasm layout"). `build` exports each entry by its name. Other
 definitions are not exported. `docs/host/CAPABILITY.md` gives the limits
 of the host form.
 
+The slot form (S9b): the T1 entries `admitT1`, `slashT1`, `releaseT1`,
+`authorizeT1` and `amendCheckT1` take no scalar parameters. Each
+parameter has a fixed slot in the host region (`docs/PLAN.md`
+Q-S9b-2 (a)). The slots start at byte 64, after the 8 out words: slot
+word S is at byte 64 + 8 * S. A slot entry with a law has the result
+`Sum Unit R`. The result `inl unit` gives the status 2 and no out word.
+The result `inr r` gives the status 0 and the out form of `r`
+(Q-S9b-u4-1). The status 1 is a list above its bound (1024) or a slot
+word out of range (see `docs/STATUS.md`).
+
 `Nat` is an unsigned 64-bit integer. `natAdd` gives an `Option Nat`:
 `none` on an overflow past 2^64 - 1. `natSub` stops at 0. The divisor of
 `natDiv` and `natMod` is a `NonZero Nat`. `Flag` is 0 or 1.
@@ -164,6 +174,22 @@ Decision record: `docs/PLAN.md` sections 1 and 2.
 - Function 1 + K is entry K. Each entry first sets the heap pointer to its
   heap base (0 for an old-form entry), so each call starts with an empty
   heap.
+- In a module with a kernel (S9b), the kernel functions come after the
+  entries: kernel function K is function 1 + the entry count + K, where
+  K is the `KFN` id of `src/wasm.c`. A kernel function takes `i64`
+  parameters only (the argument words, then the out address) and has no
+  result. The ids 0 to 3 are the IR kernels 0 to 3 (`feMulC`,
+  `keccakFC`, `poseidonPermC`, `ptMulC`). The ids 4 to 8 are the
+  internal helpers `fe_mul`, `fe_add`, `fe_sub`, `g1_dbl` and `g1_madd`.
+  Each module with a kernel has these 9 functions. A module with the
+  pairing kernel (IR kernel 4) adds `pairCheckC` (id 9), the tower
+  helpers (10 to 21), the Miller and curve helpers (22 to 28) and
+  `final_exp` (29).
+- A module with a kernel has a scratch area at `scratch_base`: the
+  largest heap end of an entry, rounded up to 8. The scratch is 4096
+  bytes (`KERNEL_SCRATCH_BYTES`), or 65536 bytes in a module with the
+  pairing kernel (Q-S9b-u3b-1). The memory size includes the scratch. A
+  module with no kernel has no scratch.
 - A `Flag` argument is true when it is not 0. The entry sets it to 1.
 - A word is 8 bytes. A heap block holds the tag in word 0 and the word of
   field K in word 1 + K. Each op is total; a value is one word.
@@ -238,6 +264,9 @@ module's IR; node and `langc eval` must agree on every result.
 - A definition with a `List`, `Prod` or other non-scalar result is not an
   entry, except a host-form entry with a family result (see "Entries").
   `ir` and `abi` skip it.
+- In an S9b slot entry, `szAdd` lowers to one `i64` add. The add wraps
+  for a host `Size` word at or above 2^63. The host must keep each `Size`
+  word below 2^63 (`src/front/lower.c:1447`, Q-S9b-u7-6 (a)).
 - `langc eval` stops after 40000000 steps (`EVAL_FUEL`). The Wasm module
   has no step limit, so a large loop count can run on Wasm and stop in
   `eval`. The grid of `test/grid.awk` uses large values only for

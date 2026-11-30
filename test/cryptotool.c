@@ -1987,6 +1987,20 @@ static void pairc_rows(void) {
   size_t i;
   printf("test/crypto/crypto pcYes => 1\n");
   printf("test/crypto/crypto pcNo => 1\n");
+  printf("test/crypto/crypto kcC0Z => 1\n");
+  printf("test/crypto/crypto kcC0P => 1\n");
+  printf("test/crypto/crypto kcC1Z => 1\n");
+  printf("test/crypto/crypto kcC1P => 1\n");
+  printf("test/crypto/crypto kcC3Z => 1\n");
+  printf("test/crypto/crypto kcC3P => 1\n");
+  printf("test/crypto/crypto psC0Z => 1\n");
+  printf("test/crypto/crypto psC0P => 1\n");
+  printf("test/crypto/crypto psCFZ => 1\n");
+  printf("test/crypto/crypto psCFP => 1\n");
+  printf("test/crypto/crypto psCPZ => 1\n");
+  printf("test/crypto/crypto psCPP => 1\n");
+  printf("test/crypto/crypto psCFPZ => 1\n");
+  printf("test/crypto/crypto psCFPP => 1\n");
   for (i = 0u; i < sizeof SPEC_ROWS / sizeof SPEC_ROWS[0]; i++)
     printf("test/crypto/pair-spec %s => 1\n", SPEC_ROWS[i]);
   /* spA12 and spB12 of test/crypto/pair-spec.lang, from G2 and 1. */

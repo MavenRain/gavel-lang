@@ -112,6 +112,8 @@ typedef enum {
   RULE_FE_MUL, /* S8a: feMulC md a b (Q-S8a-6 (a)) */
   RULE_PT_MUL, /* S8a: ptMulC md k p (Q-S8a-7 (a)) */
   RULE_PAIR_CHECK, /* S8b: pairCheckC md ps (Q-S8b-1 (a)) */
+  RULE_KECCAK_F, /* S9b: keccakFC rcs s (Q-S9b-u2-1 (a)) */
+  RULE_POSEIDON_PERM, /* S9b: poseidonPermC md mx rcs s (Q-S9b-u2-1 (a)) */
   RULE_FLAG_IF,
   RULE_NONZERO,       /* S3: NonZero Nat */
   RULE_NONZERO_OF,    /* nonZero x */
@@ -220,6 +222,8 @@ static const Builtin BUILTINS[] = {
   {"feMulC", 3, RULE_FE_MUL, OP_FE_MUL, OP_FAMILY, 0, VIS_WORD},
   {"ptMulC", 3, RULE_PT_MUL, OP_PT_MUL, OP_FAMILY, 0, VIS_WORD},
   {"pairCheckC", 2, RULE_PAIR_CHECK, OP_PAIR_CHECK, OP_SUM, 0, VIS_WORD},
+  {"keccakFC", 2, RULE_KECCAK_F, OP_KECCAK_F, OP_FAMILY, 0, VIS_WORD},
+  {"poseidonPermC", 4, RULE_POSEIDON_PERM, OP_POSEIDON_PERM, OP_FAMILY, 0, VIS_WORD},
 };
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
@@ -2298,6 +2302,48 @@ static const Core *rule_pair_check(Call *k) {
   return args[1] == NULL ? NULL : core_op(c, OP_PAIR_CHECK, 0, 0, args, 2);
 }
 
+/* keccakFC rcs s (S9b, USER ruling Q-S9b-u2-1 (a)): the rounds of the domain
+   def keccakF, as a C builtin. rcs has the type KRcs and s the type KState;
+   the result has the type KState. The domain file declares KRcs and KState. */
+static const Core *rule_keccak_f(Call *k) {
+  Checker *c = k->c;
+  uint32_t rl = find_family(c->m, "KRcs");
+  uint32_t ks = find_family(c->m, "KState");
+  const Core *args[2];
+  const Value *ts;
+  if (rl >= c->m->family_count || ks >= c->m->family_count)
+    return NULL;
+  ts = val_op(c->m, VAL_OP, OP_FAMILY, ks, 0, NULL, 0);
+  args[0] = check(c, k->args[0], val_op(c->m, VAL_OP, OP_FAMILY, rl, 0, NULL, 0));
+  args[1] = args[0] == NULL ? NULL : check(c, k->args[1], ts);
+  k->type = ts;
+  return args[1] == NULL ? NULL : core_op(c, OP_KECCAK_F, 0, 0, args, 2);
+}
+
+/* poseidonPermC md mx rcs s (S9b, USER ruling Q-S9b-u2-1 (a)): the rounds of
+   the domain def poseidonPerm, as a C builtin. md has the type FeMod, mx the
+   type PsMds, rcs the type PsRcs and s the type PsState; the result has the
+   type PsState. The domain file declares the 4 families. */
+static const Core *rule_poseidon_perm(Call *k) {
+  Checker *c = k->c;
+  uint32_t mod = find_family(c->m, "FeMod");
+  uint32_t mds = find_family(c->m, "PsMds");
+  uint32_t rl = find_family(c->m, "PsRcs");
+  uint32_t ps = find_family(c->m, "PsState");
+  const Core *args[4];
+  const Value *ts;
+  if (mod >= c->m->family_count || mds >= c->m->family_count || rl >= c->m->family_count ||
+      ps >= c->m->family_count)
+    return NULL;
+  ts = val_op(c->m, VAL_OP, OP_FAMILY, ps, 0, NULL, 0);
+  args[0] = check(c, k->args[0], val_op(c->m, VAL_OP, OP_FAMILY, mod, 0, NULL, 0));
+  args[1] = args[0] == NULL ? NULL : check(c, k->args[1], val_op(c->m, VAL_OP, OP_FAMILY, mds, 0, NULL, 0));
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], val_op(c->m, VAL_OP, OP_FAMILY, rl, 0, NULL, 0));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], ts);
+  k->type = ts;
+  return args[3] == NULL ? NULL : core_op(c, OP_POSEIDON_PERM, 0, 0, args, 4);
+}
+
 /* Fin n: n : Nat, Fin n : Type 0. */
 static const Core *rule_fin(Call *k) {
   const Core *n = check(k->c, k->args[0], nat_type(k->c));
@@ -2505,6 +2551,10 @@ static const Core *rule(Call *k) {
     return rule_pt_mul(k);
   case RULE_PAIR_CHECK:
     return rule_pair_check(k);
+  case RULE_KECCAK_F:
+    return rule_keccak_f(k);
+  case RULE_POSEIDON_PERM:
+    return rule_poseidon_perm(k);
   case RULE_FIN_OP:
     return rule_fin_op(k);
   case RULE_FIN:
@@ -4269,6 +4319,8 @@ static int amount_read(const Machine *m, const Core *type, const Core *body) {
 #define HANDLE_BOUND 1024u
 /* Q-S7-10 (a): the largest closed ballot list. */
 #define BALLOT_BOUND 1024u
+/* Q-S9b-u4a-3: the largest closed certificate. */
+#define CERTIFICATE_BOUND 1024u
 
 /* The bounded list families of a guest program: the family, its two
    constructors, the bound and the REFUSE_BOUND text. */
@@ -4285,6 +4337,7 @@ static const struct {
   {"SealedBids", "sbNil", "sbCons", SEALED_BID_BOUND, "sealed bid list with more than 1024 sealed bids", "an open list passes and the T1 entry bounds it; Q-S6-7 (a)"},
   {"Handles", "hlNil", "hlCons", HANDLE_BOUND, "handle list with more than 1024 handles", "an open list passes and the T1 entry bounds it; Q-S6-7 (a)"},
   {"Ballots", "blNil", "blCons", BALLOT_BOUND, "ballot list with more than 1024 ballots", "an open list passes and the T1 entry bounds it; Q-S7-10 (a)"},
+  {"Certificate", "ctNil", "ctCons", CERTIFICATE_BOUND, "certificate with more than 1024 entries", "an open certificate passes and the T1 entry bounds it; Q-S9b-u4a-3"},
 };
 
 /* S9a (D4): the bound of the list family FAMILY, or 0 (no bound). */
@@ -5154,6 +5207,51 @@ static uint32_t host_words(const Machine *m, uint32_t family) {
   return words <= ENTRY_OUT_WORDS_MAX ? words : 0u;
 }
 
+/* S9b u4a W2 (D4): 1 when the field F is a tag field of a slot entry
+   result: `Sum Unit Unit`, or an enum family (no constructor has a field)
+   that the program does not declare. Its out word is the tag. */
+static int tag_field(const Machine *m, const FieldInfo *f) {
+  const Core *t = f->type;
+  const FamilyInfo *fam;
+  uint32_t i;
+  int ok = 1;
+  if (f->recursive || f->over_recursive || f->path || f->history || t == NULL || t->kind != CORE_OP)
+    return 0;
+  if (t->op == OP_SUM)
+    return t->argc == 2u && t->args[0]->kind == CORE_OP && t->args[0]->op == OP_UNIT &&
+           t->args[1]->kind == CORE_OP && t->args[1]->op == OP_UNIT;
+  if (t->op != OP_FAMILY || t->argc != 0u || word_family(m, t->inst) != WORD_FAMILY_NONE)
+    return 0;
+  fam = &m->families[t->inst];
+  if (fam->origin == ORIGIN_PROGRAM || fam->param_count != 0u || fam->index_count != 0u || fam->ctor_count == 0u)
+    return 0;
+  for (i = 0; i < fam->ctor_count; i++)
+    ok = ok && m->ctors[fam->first_ctor + i].field_count == 0u && m->ctors[fam->first_ctor + i].interval_count == 0u;
+  return ok;
+}
+
+/* S9b u4a W2 (D4): the out word count of the result family FAMILY of a slot
+   entry, as host_words, and a tag field is 1 out word too. */
+static uint32_t slot_out_words(const Machine *m, uint32_t family) {
+  const FamilyInfo *fam = &m->families[family];
+  uint32_t words = 1;
+  uint32_t i;
+  uint32_t k;
+  if (fam->origin == ORIGIN_PROGRAM || fam->param_count != 0u || fam->index_count != 0u ||
+      word_family(m, family) != WORD_FAMILY_NONE)
+    return 0;
+  for (i = 0; i < fam->ctor_count; i++) {
+    const CtorInfo *c = &m->ctors[fam->first_ctor + i];
+    if (c->interval_count != 0u)
+      return 0;
+    for (k = 0; k < c->field_count; k++)
+      if (!host_field(m, &c->fields[k]) && !tag_field(m, &c->fields[k]))
+        return 0;
+    words = c->field_count + 1u > words ? c->field_count + 1u : words;
+  }
+  return words <= ENTRY_OUT_WORDS_MAX ? words : 0u;
+}
+
 /* S9a (D36): 1 when FAMILY is a host list: a bounded list family of the form
    `nil | cons (head : A) (tail : FAMILY)`, with A an Amount. */
 static int host_list(const Machine *m, uint32_t family) {
@@ -5172,21 +5270,127 @@ static int host_list(const Machine *m, uint32_t family) {
          word_family(m, head->inst) == WORD_FAMILY_AMOUNT && !cons->fields[0].recursive && cons->fields[1].recursive;
 }
 
+/* S9b u4a (D1): the depth limit of the slot words of a type. A family of a
+   block can name itself through another sort of the block. */
+#define SLOT_DEPTH_MAX 32u
+
+static int slot_family(const Machine *m, uint32_t family, uint32_t depth, int cell, uint64_t *words);
+
+/* S9b u4a (D1): adds N words to *WORDS. Returns 0 above
+   ENTRY_SLOT_WORDS_MAX. */
+static int slot_add(uint64_t *words, uint64_t n) {
+  *words += n;
+  return *words <= ENTRY_SLOT_WORDS_MAX;
+}
+
+/* S9b u4a (D1): adds the slot words of the field type T to *WORDS. Returns 0
+   when T has no slot form. A leaf is 1 word: Nat, Flag, Word and `Sum Unit
+   Unit` (the tag). A Path field has 0 words. `Sealed A` is the slots of A
+   (Q-S9b-u4a-2). CELL is 1 in the cell of a list: a cell has no list. */
+static int slot_core(const Machine *m, const Core *t, uint32_t depth, int cell, uint64_t *words) {
+  if (t != NULL && t->kind == CORE_PATHP)
+    return 1;
+  if (t == NULL || t->kind != CORE_OP || depth > SLOT_DEPTH_MAX)
+    return 0;
+  if (t->op == OP_NAT || t->op == OP_FLAG || t->op == OP_WORD)
+    return slot_add(words, 1u);
+  if (t->op == OP_SUM)
+    return t->argc == 2u && t->args[0]->kind == CORE_OP && t->args[0]->op == OP_UNIT &&
+           t->args[1]->kind == CORE_OP && t->args[1]->op == OP_UNIT && slot_add(words, 1u);
+  if (t->op != OP_FAMILY)
+    return 0;
+  if (strcmp(m->families[t->inst].name, "Sealed") == 0)
+    return t->argc == 1u && slot_core(m, t->args[0], depth + 1u, cell, words);
+  return t->argc == 0u && slot_family(m, t->inst, depth + 1u, cell, words);
+}
+
+/* S9b u4a (D1): adds the slots of the first COUNT fields of C to *WORDS. */
+static int slot_fields(const Machine *m, const CtorInfo *c, uint32_t count, uint32_t depth, int cell,
+                       uint64_t *words) {
+  uint32_t k;
+  int ok = 1;
+  for (k = 0; ok && k < count; k++) {
+    const FieldInfo *f = &c->fields[k];
+    ok = !f->recursive && !f->over_recursive && !f->path && !f->history && slot_core(m, f->type, depth, cell, words);
+  }
+  return ok;
+}
+
+/* S9b u4a (D1): adds the slot words of the family FAMILY to *WORDS. A word
+   family or an enum family (no constructor has a field) is 1 word. A record
+   family (1 constructor) is the slots of its fields in order. A list family
+   (`nil | cons fields tail` with a family_bound) is a count word and, for
+   each cell up to the bound, the slots of each cons field before the tail
+   (Q-S9b-u4a-1). A family that the program declares has no slot form (the
+   rule of D24 for a result family). */
+static int slot_family(const Machine *m, uint32_t family, uint32_t depth, int cell, uint64_t *words) {
+  const FamilyInfo *fam = &m->families[family];
+  const CtorInfo *c = &m->ctors[fam->first_ctor];
+  uint32_t bound = family_bound(m, family);
+  uint64_t in = 0;
+  uint32_t fields = 0;
+  uint32_t i;
+  int ok = 1;
+  if (word_family(m, family) != WORD_FAMILY_NONE)
+    return slot_add(words, 1u);
+  if (fam->origin == ORIGIN_PROGRAM || fam->param_count != 0u || fam->index_count != 0u || fam->ctor_count == 0u)
+    return 0;
+  for (i = 0; i < fam->ctor_count; i++) {
+    ok = ok && c[i].interval_count == 0u;
+    fields += c[i].field_count;
+  }
+  if (!ok)
+    return 0;
+  if (fields == 0u)
+    return slot_add(words, 1u);
+  if (fam->ctor_count == 1u)
+    return slot_fields(m, c, c->field_count, depth, cell, words);
+  if (bound == 0u || cell || fam->ctor_count != 2u || c[0].field_count != 0u || c[1].field_count < 2u ||
+      !c[1].fields[c[1].field_count - 1u].recursive)
+    return 0;
+  return slot_fields(m, &c[1], c[1].field_count - 1u, depth, 1, &in) && slot_add(words, 1u + (uint64_t)bound * in);
+}
+
+/* S9b u4a (D1): adds the slot words of the parameter type T to *WORDS, as
+   slot_core does for a field type. */
+static int slot_value(const Machine *m, const Value *t, uint64_t *words) {
+  if (val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_WORD))
+    return slot_add(words, 1u);
+  if (val_is(t, OP_SUM))
+    return t->argc == 2u && val_is(t->args[0], OP_UNIT) && val_is(t->args[1], OP_UNIT) && slot_add(words, 1u);
+  if (!val_is(t, OP_FAMILY))
+    return 0;
+  if (strcmp(m->families[t->inst].name, "Sealed") == 0)
+    return t->argc == 1u && slot_value(m, t->args[0], words);
+  return t->argc == 0u && slot_family(m, t->inst, 0u, 0, words);
+}
+
 int entry_of(Machine *m, const Value *type, Entry *out) {
   const Value *t = type;
+  uint64_t slots = 0; /* S9b u4a: the slot words of the parameters so far */
+  int s9a = 1;        /* each parameter so far is an S9a parameter */
+  int all = 1;        /* each parameter so far has slot words (D1) */
+  int fam = 0;        /* S9b s52 (ruling b): a parameter so far is a family */
   memset(out, 0, sizeof *out);
   while (t != NULL && t->kind == VAL_PI && out->param_count < ENTRY_PARAMS_MAX) {
     /* S9a (Q-S9-2): an Amount parameter is one unsigned i64 word on Wasm. */
     int amount = val_is(t->dom, OP_FAMILY) && word_family(m, t->dom->inst) == WORD_FAMILY_AMOUNT;
     /* S9a (D36): a host list parameter comes after each scalar parameter. */
     int list = val_is(t->dom, OP_FAMILY) && host_list(m, t->dom->inst);
-    if (!val_is(t->dom, OP_NAT) && !val_is(t->dom, OP_FLAG) && !val_is(t->dom, OP_WORD) && !amount && !list)
+    uint64_t words = 0;
+    /* S9b u4a (D6): scalars, then host lists, is the S9a form. Each other
+       entry is a slot entry: each parameter has slot words (D1). */
+    s9a = s9a && (val_is(t->dom, OP_NAT) || val_is(t->dom, OP_FLAG) || val_is(t->dom, OP_WORD) || amount || list) &&
+          (list || out->list_count == 0u);
+    all = all && slot_value(m, t->dom, &words) && slots + words <= ENTRY_SLOT_WORDS_MAX;
+    if (!s9a && !all)
       return 0;
-    if (!list && out->list_count != 0u)
-      return 0;
+    slots += all ? words : 0u;
+    out->param_slots[out->param_count] = all ? (uint32_t)words : 0u;
     out->param_flag[out->param_count] = val_is(t->dom, OP_FLAG);
     out->param_word[out->param_count] = val_is(t->dom, OP_WORD);
     out->param_amount[out->param_count] = amount;
+    fam = fam || (val_is(t->dom, OP_FAMILY) && word_family(m, t->dom->inst) == WORD_FAMILY_NONE);
     out->param_list[out->param_count] = list ? t->dom->inst + 1u : 0u;
     out->list_count += list ? 1u : 0u;
     t = closure_apply(m, t, val_var(m, out->param_count));
@@ -5196,10 +5400,46 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
   out->result_option = val_is(t, OP_OPTION);
   t = out->result_option ? t->args[0] : t;
   out->result_flag = val_is(t, OP_FLAG);
+  /* S9b u4a W2 (D5): a slot entry with the result `Sum Unit R` (R not Unit,
+     DEC-7) has the out form of R and the status 2 for inl. */
+  out->result_status2 = !s9a && !out->result_option && val_is(t, OP_SUM) && t->argc == 2u &&
+                        val_is(t->args[0], OP_UNIT) && !val_is(t->args[1], OP_UNIT);
+  t = out->result_status2 ? t->args[1] : t;
   /* S9a (D5, D20): a family result gives a host-form entry. A definition
      with no parameter is not one: `langc eval` prints its source syntax. */
   out->out_words = out->result_option || out->param_count == 0u || !val_is(t, OP_FAMILY) ? 0u : host_words(m, t->inst);
   out->result_family = out->out_words != 0u ? t->inst : 0u;
+  /* S9b u4a W2 (D4): the out forms of a slot entry. A `Sum Unit Unit` result
+     is 1 out word, its tag (DEC-1). A result family with a tag field has the
+     tag as the out word of that field. An S9a entry keeps its out words. */
+  out->result_sum = !s9a && !out->result_option && val_is(t, OP_SUM) && t->argc == 2u &&
+                    val_is(t->args[0], OP_UNIT) && val_is(t->args[1], OP_UNIT);
+  out->out_words = out->result_sum ? 1u
+                   : s9a || out->out_words != 0u || out->result_option || !val_is(t, OP_FAMILY) ? out->out_words
+                                                                                                 : slot_out_words(m, t->inst);
+  out->result_family = out->out_words != 0u && !out->result_sum ? t->inst : 0u;
+  /* S9b u4a W2 (DEC-8): a slot entry with a list result (DEC-8 (iv): only a
+     slot entry) has 1 out word, the count, and the out-list slot. */
+  out->result_list = !s9a && !out->result_option && out->out_words == 0u && val_is(t, OP_FAMILY) &&
+                             host_list(m, t->inst)
+                         ? t->inst + 1u
+                         : 0u;
+  out->out_words = out->result_list != 0u ? 1u : out->out_words;
+  out->result_family = out->result_list != 0u ? t->inst : out->result_family;
+  /* S9b u4a (D2, D6): a slot entry has no S9a list field; an S9a entry has
+     no slot field. W1: a slot entry has a host-form result (the out forms
+     of D4 and the status 2 of D5 come with W2). */
+  out->slot = !s9a;
+  out->slot_words = out->slot ? (uint32_t)slots : 0u;
+  if (out->slot) {
+    memset(out->param_list, 0, sizeof out->param_list);
+    out->list_count = 0u;
+    /* S9b s52 (ruling b): a slot entry has a family that is not a word
+       family as a parameter or as the result. A signature of only scalars,
+       Unit and Sum is no entry. */
+    return out->out_words != 0u && (fam || (val_is(t, OP_FAMILY) && word_family(m, t->inst) == WORD_FAMILY_NONE));
+  }
+  memset(out->param_slots, 0, sizeof out->param_slots);
   /* S9a (D36): an entry with a list parameter has a host-form result. */
   return out->list_count != 0u ? out->out_words != 0u
                                : val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_WORD) || out->out_words != 0u;
@@ -5253,15 +5493,17 @@ static int parse_word(const char *s, uint64_t *out) {
 typedef enum { ARG_TYPE_NAT, ARG_TYPE_FLAG, ARG_TYPE_WORD, ARG_TYPE_AMOUNT } ArgType;
 
 static const char *const ARG_TEXT[] = {
-  "Nat (0 to 2^64-1)", "Flag (0 or 1)", "Word (0w to 0xffffffffw)", "kit Amount (0 to 16)",
+  "Nat (0 to 2^64-1)", "Flag (0 or 1)", "Word (0w to 0xffffffffw)", "kit Amount (0 to 256)",
 };
 
 /* S9a: `langc eval` builds the unary value of an Amount argument, so the
-   argument has a small limit. The Wasm entry takes each unsigned i64 word.
-   The evaluator computes each `ih` of an elim, also one that the step does
-   not use. Thus the unary amLe on two equal amounts n costs about 2^n
-   steps, and the arena limit is reached at n = 21. */
-#define EVAL_AMOUNT_MAX 16u
+   argument has a limit. The Wasm entry takes each unsigned i64 word. S9b:
+   the evaluator does not compute the ih of an elim or a fold step that
+   does not use it (ih_unused in eval.c). Thus the unary amLe on two equal
+   amounts n costs about n steps, and EVAL_DEPTH_LIMIT sets the bound:
+   EVAL_DEPTH at n = 666. amLe of amMax or amMin nests deeper: EVAL_DEPTH
+   at n = 499 (test/ir/amount.lang). */
+#define EVAL_AMOUNT_MAX 256u
 
 static const Value *amount_value(Machine *m, uint64_t n) {
   uint32_t f;
@@ -5440,6 +5682,282 @@ static int eval_lists(Machine *m, const char *name, const Entry *e, const Value 
   return print_host(m, name, e, v, out);
 }
 
+/* S9b u4b W2: the dense words of a slot entry: ARGS (COUNT), the next word
+   AT. OVER: a word that the Wasm prologue refuses with the status 1
+   (slot_over and slot_test in lower.c). */
+typedef struct {
+  char *const *args;
+  uint32_t count;
+  uint32_t at;
+  int over;
+} SlotArgs;
+
+/* S9b u4b W2: the diagnostic CODE with TEXT, once. */
+static const Value *slot_fail(Machine *m, const char *code, const char *text) {
+  if (m->diag->code == NULL)
+    diag_fail(m->diag, code, m->def, "%s", text);
+  return NULL;
+}
+
+/* S9b u4b W2: the next word of A in *N, in decimal. 0 after EVAL_ARGS. */
+static int slot_arg_word(Machine *m, SlotArgs *a, uint64_t *n) {
+  if (a->at >= a->count) {
+    slot_fail(m, "EVAL_ARGS", "the arguments do not match the slot words of the entry");
+    return 0;
+  }
+  if (!parse_u64(a->args[a->at], n)) {
+    entry_arg(m, a->args[a->at], ARG_TYPE_NAT);
+    return 0;
+  }
+  a->at += 1u;
+  return 1;
+}
+
+/* S9b u4b W2: a leaf slot of the type OP (Nat, Flag, Word, or OP_SUM for
+   `Sum Unit Unit`). A Flag or a tag above 1 sets OVER (slot_flag, slot_test)
+   and gives a stand-in. A Word above 0xffffffff is EVAL_ARGS (parse_word). */
+static const Value *slot_arg_leaf(Machine *m, SlotArgs *a, Op op) {
+  uint64_t n = 0;
+  const Value *unit;
+  if (!slot_arg_word(m, a, &n))
+    return NULL;
+  a->over = a->over || ((op == OP_FLAG || op == OP_SUM) && n > 1u);
+  if (op == OP_NAT)
+    return val_nat(m, n);
+  if (op == OP_WORD)
+    return n <= 0xffffffffu ? val_word(m, (uint32_t)n) : slot_fail(m, "EVAL_ARGS", "a Word slot is above 4294967295");
+  if (op == OP_FLAG)
+    return val_make(m, n == 1u ? OP_FLAG_YES : OP_FLAG_NO, 0, 0, NULL, NULL, NULL);
+  unit = val_make(m, OP_UNIT_VAL, 0, 0, NULL, NULL, NULL);
+  return unit == NULL ? NULL : val_make(m, n == 1u ? OP_INR : OP_INL, 0, 1, unit, NULL, NULL);
+}
+
+/* S9b u4b W2: `seal X` at the type A. A constructor value holds the
+   parameters, then the fields. */
+static const Value *slot_seal(Machine *m, uint32_t family, const Value *a, const Value *x) {
+  const Value *pair[2];
+  pair[0] = a;
+  pair[1] = x;
+  return a == NULL || x == NULL ? NULL : val_ctor(m, m->families[family].first_ctor, pair, 2);
+}
+
+/* S9b u4b W2: a Path field of the type T has 0 words (the Wasm word is 0):
+   the constant path at the end 1 of T, in the context ENV of the earlier
+   fields. A slot entry body does not use it. */
+static const Value *slot_path(Machine *m, const Core *t, const Env *env) {
+  const Value *end = t->argc == 2u ? eval_core(m, env, t->args[1]) : NULL;
+  const Core *body = end == NULL ? NULL : quote_value(m, 1u, end);
+  return body == NULL ? slot_fail(m, "EVAL_ENTRY", "a slot path field with no end")
+                      : val_closure(m, VAL_PLAM, "_", NULL, NULL, body);
+}
+
+static const Value *slot_arg_family(Machine *m, SlotArgs *a, uint32_t family);
+
+/* S9b u4b W2: a field of the type T, by the rules of slot_core
+   (slot_core_load in lower.c). ENV: the earlier fields, index 0 the last. */
+static const Value *slot_arg_core(Machine *m, SlotArgs *a, const Core *t, const Env *env) {
+  const Value *in;
+  if (t != NULL && t->kind == CORE_PATHP)
+    return slot_path(m, t, env);
+  if (t == NULL || t->kind != CORE_OP)
+    return slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form");
+  if (t->op == OP_NAT || t->op == OP_FLAG || t->op == OP_WORD || t->op == OP_SUM)
+    return slot_arg_leaf(m, a, t->op);
+  if (t->op != OP_FAMILY)
+    return slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form");
+  if (strcmp(m->families[t->inst].name, "Sealed") != 0)
+    return slot_arg_family(m, a, t->inst);
+  in = t->argc == 1u ? eval_core(m, env, t->args[0]) : NULL;
+  return in == NULL ? slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form")
+                    : slot_seal(m, t->inst, in, slot_arg_core(m, a, t->args[0], env));
+}
+
+/* S9b u4b W2: an arena array of N values, or NULL after OOM. */
+static const Value **slot_vals(Machine *m, size_t n) {
+  const Value **vals = arena_alloc(m->arena, (n == 0u ? 1u : n) * sizeof *vals);
+  if (vals == NULL)
+    diag_fail(m->diag, "OOM", m->def, "out of memory");
+  return vals;
+}
+
+/* S9b u4b W2: the first N fields of the constructor INST into VALS, in
+   order. Each field type is in the context of the earlier fields. */
+static int slot_arg_fields(Machine *m, SlotArgs *a, uint32_t inst, uint32_t n, const Value **vals) {
+  const Env *env = NULL;
+  uint32_t k;
+  int ok = 1;
+  for (k = 0; ok && k < n; k++) {
+    vals[k] = slot_arg_core(m, a, m->ctors[inst].fields[k].type, env);
+    env = vals[k] == NULL ? NULL : env_push(m, env, vals[k]);
+    ok = env != NULL;
+  }
+  return ok;
+}
+
+/* S9b u4b W2: a list of FAMILY: the count, then that count of cells (the
+   dense form, not the bound); a cell = the cons fields before the tail;
+   cell 0 is the head. A count above family_bound sets OVER, takes no cell
+   word and gives the empty list (list_arg; slot_over in lower.c). */
+static const Value *slot_arg_list(Machine *m, SlotArgs *a, uint32_t family) {
+  uint32_t nil = m->families[family].first_ctor;
+  uint32_t width = m->ctors[nil + 1u].field_count;
+  const Value *v = val_make(m, OP_CTOR, nil, 0, NULL, NULL, NULL);
+  const Value **cells;
+  uint64_t n = 0;
+  size_t j;
+  int ok = 1;
+  if (!slot_arg_word(m, a, &n))
+    return NULL;
+  if (n > family_bound(m, family)) {
+    a->over = 1;
+    return v;
+  }
+  cells = slot_vals(m, (size_t)n * width);
+  for (j = 0; cells != NULL && ok && j < (size_t)n; j++)
+    ok = slot_arg_fields(m, a, nil + 1u, width - 1u, &cells[j * width]);
+  for (j = (size_t)n; cells != NULL && ok && j > 0u && v != NULL; j--) {
+    cells[(j - 1u) * width + width - 1u] = v;
+    v = val_ctor(m, nil + 1u, &cells[(j - 1u) * width], width);
+  }
+  return cells != NULL && ok ? v : NULL;
+}
+
+/* S9b u4b W2: a value of FAMILY, by the rules of slot_family. A word family
+   is its unary value, at most EVAL_AMOUNT_MAX (the Wasm word has no bound).
+   An enum is the constructor of its tag; a tag at or above the constructor
+   count sets OVER (slot_test). A record is its fields. */
+static const Value *slot_arg_family(Machine *m, SlotArgs *a, uint32_t family) {
+  const FamilyInfo *fam = &m->families[family];
+  const Value **vals;
+  uint64_t n = 0;
+  uint32_t fields = 0;
+  uint32_t i;
+  if (word_family(m, family) != WORD_FAMILY_NONE)
+    return !slot_arg_word(m, a, &n) ? NULL
+           : n <= EVAL_AMOUNT_MAX   ? word_value(m, family, n)
+                                    : slot_fail(m, "EVAL_ARGS", "a Size or Amount slot is above 256");
+  for (i = 0; i < fam->ctor_count; i++)
+    fields += m->ctors[fam->first_ctor + i].field_count;
+  if (fields == 0u && !slot_arg_word(m, a, &n))
+    return NULL;
+  if (fields == 0u) {
+    a->over = a->over || n >= fam->ctor_count;
+    return val_make(m, OP_CTOR, fam->first_ctor + (n < fam->ctor_count ? (uint32_t)n : 0u), 0, NULL, NULL, NULL);
+  }
+  if (fam->ctor_count != 1u)
+    return slot_arg_list(m, a, family);
+  vals = slot_vals(m, fields);
+  return vals != NULL && slot_arg_fields(m, a, fam->first_ctor, fields, vals) ? val_ctor(m, fam->first_ctor, vals, fields)
+                                                                               : NULL;
+}
+
+/* S9b u4b W2: a parameter of the type T, by the rules of slot_value. */
+static const Value *slot_arg_value(Machine *m, SlotArgs *a, const Value *t) {
+  if (val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_WORD) || val_is(t, OP_SUM))
+    return slot_arg_leaf(m, a, t->op);
+  if (!val_is(t, OP_FAMILY))
+    return slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form");
+  if (strcmp(m->families[t->inst].name, "Sealed") == 0)
+    return t->argc == 1u ? slot_seal(m, t->inst, t->args[0], slot_arg_value(m, a, t->args[0]))
+                         : slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form");
+  return t->argc == 0u ? slot_arg_family(m, a, t->inst) : slot_fail(m, "EVAL_ENTRY", "a slot parameter has no slot form");
+}
+
+/* S9b u4b W2: the out word of the field F with the value X (out_field in
+   lower.c): a tag field is its tag (inl 0, inr 1, an enum its constructor
+   number); each other field is host_word. */
+static int slot_out_field(Machine *m, const FieldInfo *f, const Value *x, uint64_t *out) {
+  const Core *t = f->type;
+  if (t != NULL && t->kind == CORE_OP && t->op == OP_SUM) {
+    *out = val_is(x, OP_INR) ? 1u : 0u;
+    return val_is(x, OP_INL) || val_is(x, OP_INR);
+  }
+  if (t != NULL && t->kind == CORE_OP && t->op == OP_FAMILY && word_family(m, t->inst) == WORD_FAMILY_NONE) {
+    *out = val_is(x, OP_CTOR) ? x->inst - m->families[t->inst].first_ctor : 0u;
+    return val_is(x, OP_CTOR) && m->ctors[x->inst].family == t->inst;
+  }
+  return t != NULL && host_word(m, t, x, out);
+}
+
+/* S9b u4b W2: the result line of a slot entry (host_result in lower.c):
+   `Sum Unit R` inl = 2, inr = the form of R; `Sum Unit Unit` = 0 and the
+   tag; a list = 0 and the count, or 1 above the bound (list_out); a family
+   = 0, the tag, each field word, 0 in each other out word. */
+static int slot_print(Machine *m, const char *name, const Entry *e, const Value *v, FILE *out) {
+  const CtorInfo *c;
+  uint64_t words[ENTRY_OUT_WORDS_MAX] = {0};
+  uint32_t bound = e->result_list != 0u ? family_bound(m, e->result_list - 1u) : 0u;
+  uint32_t nil = e->result_list != 0u ? m->families[e->result_list - 1u].first_ctor : 0u;
+  uint32_t n = 0;
+  uint32_t k;
+  int ok;
+  if (e->result_status2 && val_is(v, OP_INL)) {
+    fputs("2\n", out);
+    return 0;
+  }
+  v = !e->result_status2 ? v : val_is(v, OP_INR) ? v->args[0] : NULL;
+  if (e->result_sum && (val_is(v, OP_INL) || val_is(v, OP_INR))) {
+    fprintf(out, "0 %d\n", val_is(v, OP_INR));
+    return 0;
+  }
+  while (e->result_list != 0u && n <= bound && val_is(v, OP_CTOR) && v->inst == nil + 1u && v->argc == 2u) {
+    v = v->args[1];
+    n++;
+  }
+  if (e->result_list != 0u && n > bound) {
+    fputs("1\n", out);
+    return 0;
+  }
+  if (e->result_list != 0u && val_is(v, OP_CTOR) && v->inst == nil && v->argc == 0u) {
+    fprintf(out, "0 %u\n", (unsigned)n);
+    return 0;
+  }
+  c = !e->result_sum && e->result_list == 0u && val_is(v, OP_CTOR) ? &m->ctors[v->inst] : NULL;
+  ok = c != NULL && c->family == e->result_family && v->argc == c->field_count && c->field_count < ENTRY_OUT_WORDS_MAX;
+  for (k = 0; ok && k < c->field_count; k++)
+    ok = slot_out_field(m, &c->fields[k], v->args[k], &words[1u + k]);
+  if (!ok) {
+    diag_fail(m->diag, "EVAL_ENTRY", name, "the entry did not compute an out value");
+    return 1;
+  }
+  words[0] = v->inst - m->families[e->result_family].first_ctor;
+  fputs("0", out);
+  for (k = 0; k < e->out_words; k++)
+    fprintf(out, " %llu", (unsigned long long)words[k]);
+  fputs("\n", out);
+  return 0;
+}
+
+/* S9b u4b W2: eval of a slot entry. ARGS: the slot words of each parameter
+   in binder order (D1), a list as its count and that count of cells (the
+   node call of a slot row without `at:B:`). Each word is used once. A word
+   that the Wasm prologue refuses gives the status 1 and the body does not
+   run (slot_params in lower.c: the tests come before the body). */
+static int eval_slots(Machine *m, const char *name, const Entry *e, const Value *type, const Value *v,
+                      char *const *args, uint32_t arg_count, FILE *out) {
+  SlotArgs a;
+  const Value *t = type;
+  const Value *x;
+  uint32_t i;
+  a.args = args;
+  a.count = arg_count;
+  a.at = 0;
+  a.over = 0;
+  for (i = 0; i < e->param_count && v != NULL; i++) {
+    x = t != NULL && t->kind == VAL_PI ? slot_arg_value(m, &a, t->dom) : slot_fail(m, "EVAL_ENTRY", "no parameter");
+    t = x == NULL ? NULL : closure_apply(m, t, x);
+    v = x == NULL || t == NULL ? NULL : a.over ? v : apply_value(m, v, x);
+  }
+  v = v != NULL && a.at != arg_count ? slot_fail(m, "EVAL_ARGS", "the arguments do not match the slot words of the entry") : v;
+  if (v == NULL)
+    return strcmp(m->diag->code != NULL ? m->diag->code : "", "EVAL_ARGS") == 0 ? 2 : 1;
+  if (a.over) {
+    fputs("1\n", out);
+    return 0;
+  }
+  return slot_print(m, name, e, v, out);
+}
+
 int eval_command(Machine *m, const char *name, char *const *args, int arg_count, FILE *out, FILE *err) {
   uint32_t d = find_def(m, name);
   Entry entry;
@@ -5458,7 +5976,9 @@ int eval_command(Machine *m, const char *name, char *const *args, int arg_count,
     diag_fail(m->diag, "EVAL_ARGS", name, "the definition is not an entry, so it takes no arguments");
     return 2;
   }
-  if (!entry_of(m, m->defs[d].type, &entry)) {
+  /* S9b u4b W2: a slot entry with no argument prints its normal form, as
+     before W2. */
+  if (!entry_of(m, m->defs[d].type, &entry) || (entry.slot && arg_count == 0)) {
     buf = arena_alloc(m->arena, PRINT_MAX);
     if (buf == NULL)
       return diag_fail(m->diag, "OOM", name, "out of memory") + 1;
@@ -5469,6 +5989,9 @@ int eval_command(Machine *m, const char *name, char *const *args, int arg_count,
     fprintf(out, "%s\n", buf);
     return 0;
   }
+  /* S9b u4b W2: a slot entry takes the dense slot words. */
+  if (entry.slot)
+    return eval_slots(m, name, &entry, m->defs[d].type, v, args, (uint32_t)arg_count, out);
   if (entry.list_count != 0u)
     return eval_lists(m, name, &entry, v, args, (uint32_t)arg_count, out);
   if ((uint32_t)arg_count != entry.param_count) {

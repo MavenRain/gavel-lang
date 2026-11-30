@@ -114,3 +114,42 @@ def g1GenM : Pt1 := ptToMont fpMod g1Gen
 def g1NegM : Pt1 := pt1 (p1X g1GenM) (feSub fpMod feZero (p1Y g1GenM))
 def pcYes : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (pairCheckC fpMod (plPair g1GenM g2Gen (plPair g1NegM g2Gen plEnd)))
 def pcNo : Nat := either (fun (u : Unit) => 1) (fun (u : Unit) => 0) (pairCheckC fpMod (plPair g1GenM g2Gen plEnd))
+-- The keccakFC and poseidonPermC rows (S9b u2, Q-S9b-u2-1 (a)): each row
+-- gives 1 when the C builtin and the domain def give the same state.
+-- kLnEq a b is inr unit when the lanes a and b are equal. kEqC a b is inr
+-- unit when the 25 lanes of a and b are equal.
+def kLnEq : Lane -> Lane -> Sum Unit Unit := fun (a : Lane) (b : Lane) => sAnd (wEq (lnLo a) (lnLo b)) (wEq (lnHi a) (lnHi b))
+def kEqC : KState -> KState -> Sum Unit Unit := fun (a : KState) (b : KState) => sAnd (kLnEq (kq0 a) (kq0 b)) (sAnd (kLnEq (kq1 a) (kq1 b)) (sAnd (kLnEq (kq2 a) (kq2 b)) (sAnd (kLnEq (kq3 a) (kq3 b)) (sAnd (kLnEq (kq4 a) (kq4 b)) (sAnd (kLnEq (kq5 a) (kq5 b)) (sAnd (kLnEq (kq6 a) (kq6 b)) (sAnd (kLnEq (kq7 a) (kq7 b)) (sAnd (kLnEq (kq8 a) (kq8 b)) (sAnd (kLnEq (kq9 a) (kq9 b)) (sAnd (kLnEq (kq10 a) (kq10 b)) (sAnd (kLnEq (kq11 a) (kq11 b)) (sAnd (kLnEq (kq12 a) (kq12 b)) (sAnd (kLnEq (kq13 a) (kq13 b)) (sAnd (kLnEq (kq14 a) (kq14 b)) (sAnd (kLnEq (kq15 a) (kq15 b)) (sAnd (kLnEq (kq16 a) (kq16 b)) (sAnd (kLnEq (kq17 a) (kq17 b)) (sAnd (kLnEq (kq18 a) (kq18 b)) (sAnd (kLnEq (kq19 a) (kq19 b)) (sAnd (kLnEq (kq20 a) (kq20 b)) (sAnd (kLnEq (kq21 a) (kq21 b)) (sAnd (kLnEq (kq22 a) (kq22 b)) (sAnd (kLnEq (kq23 a) (kq23 b)) (kLnEq (kq24 a) (kq24 b)))))))))))))))))))))))))
+-- The round constants: none, the first one of kcRcs, and the first 2 of
+-- kcRcs then a constant that is not a Keccak constant.
+def kcK0 : KRcs := kcEnd
+def kcK1 : KRcs := kcNext (lane 0x00000001w 0x00000000w) kcEnd
+def kcK3 : KRcs := kcNext (lane 0x00000001w 0x00000000w) (kcNext (lane 0x00008082w 0x00000000w) (kcNext (lane 0xdeadbeefw 0x01234567w) kcEnd))
+-- The states: all zero, and 25 different lanes.
+def kcSZ : KState := kst lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero
+def kcSP : KState := kst (lane 0x9e3779b9w 0xa97288edw) (lane 0x3c6ef372w 0x2f5e5358w) (lane 0xdaa66d2bw 0xb54a1dc3w) (lane 0x78dde6e4w 0x3b35e82ew) (lane 0x1715609dw 0xc121b299w) (lane 0xb54cda56w 0x470d7d04w) (lane 0x5384540fw 0xccf9476fw) (lane 0xf1bbcdc8w 0x52e511daw) (lane 0x8ff34781w 0xd8d0dc45w) (lane 0x2e2ac13aw 0x5ebca6b0w) (lane 0xcc623af3w 0xe4a8711bw) (lane 0x6a99b4acw 0x6a943b86w) (lane 0x08d12e65w 0xf08005f1w) (lane 0xa708a81ew 0x766bd05cw) (lane 0x454021d7w 0xfc579ac7w) (lane 0xe3779b90w 0x82436532w) (lane 0x81af1549w 0x082f2f9dw) (lane 0x1fe68f02w 0x8e1afa08w) (lane 0xbe1e08bbw 0x1406c473w) (lane 0x5c558274w 0x99f28edew) (lane 0xfa8cfc2dw 0x1fde5949w) (lane 0x98c475e6w 0xa5ca23b4w) (lane 0x36fbef9fw 0x2bb5ee1fw) (lane 0xd5336958w 0xb1a1b88aw) (lane 0x736ae311w 0x378d82f5w)
+def kcC0Z : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK0 kcSZ) (keccakF kcK0 kcSZ))
+def kcC0P : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK0 kcSP) (keccakF kcK0 kcSP))
+def kcC1Z : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK1 kcSZ) (keccakF kcK1 kcSZ))
+def kcC1P : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK1 kcSP) (keccakF kcK1 kcSP))
+def kcC3Z : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK3 kcSZ) (keccakF kcK3 kcSZ))
+def kcC3P : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (kEqC (keccakFC kcK3 kcSP) (keccakF kcK3 kcSP))
+-- psEqC a b is inr unit when the 3 elements of a and b are equal.
+def psEqC : PsState -> PsState -> Sum Unit Unit := fun (a : PsState) (b : PsState) => sAnd (feEq (ps0 a) (ps0 b)) (sAnd (feEq (ps1 a) (ps1 b)) (feEq (ps2 a) (ps2 b)))
+-- The round lists: none, the first full round of psRcsFr, the first partial
+-- round of psRcsFr, and the 2 rounds together.
+def psR0 : PsRcs := psEnd
+def psRF : PsRcs := psFull (fe 0x6534a858w 0x83bbbac3w 0x01250a07w 0x09716196w 0x0e23910cw 0x27a21905w 0xc8507442w 0x1638bf18w) (fe 0xbb25631aw 0x5e2bb0e6w 0xdef5875ew 0x56b042b8w 0xa8e9b451w 0x01bc3e10w 0x92ef1d7ew 0x17bfe160w) (fe 0x54508d89w 0xa4fef9b9w 0x4ee4c69ew 0xafeb6b7dw 0xfc301c39w 0xd8ebe8a7w 0x07ad780cw 0x1840976ew) psEnd
+def psRP : PsRcs := psPart (fe 0x115b6ae6w 0xdd5d50a6w 0x31994482w 0x3e2079cew 0x3142d7a6w 0x0beac0a9w 0x888323b4w 0x29838a07w) (fe 0x1bf4f9f8w 0x3031a7c2w 0x653a991aw 0xf093c1ccw 0x28aac7c2w 0x092a0cd1w 0xa7c4c266w 0x1e230e4aw) (fe 0x29407105w 0x2a72b06dw 0x48ac7771w 0x281dbf71w 0xbc22a44dw 0x175c5083w 0x7cf53b92w 0x08c91294w) psEnd
+def psRFP : PsRcs := psFull (fe 0x6534a858w 0x83bbbac3w 0x01250a07w 0x09716196w 0x0e23910cw 0x27a21905w 0xc8507442w 0x1638bf18w) (fe 0xbb25631aw 0x5e2bb0e6w 0xdef5875ew 0x56b042b8w 0xa8e9b451w 0x01bc3e10w 0x92ef1d7ew 0x17bfe160w) (fe 0x54508d89w 0xa4fef9b9w 0x4ee4c69ew 0xafeb6b7dw 0xfc301c39w 0xd8ebe8a7w 0x07ad780cw 0x1840976ew) (psPart (fe 0x115b6ae6w 0xdd5d50a6w 0x31994482w 0x3e2079cew 0x3142d7a6w 0x0beac0a9w 0x888323b4w 0x29838a07w) (fe 0x1bf4f9f8w 0x3031a7c2w 0x653a991aw 0xf093c1ccw 0x28aac7c2w 0x092a0cd1w 0xa7c4c266w 0x1e230e4aw) (fe 0x29407105w 0x2a72b06dw 0x48ac7771w 0x281dbf71w 0xbc22a44dw 0x175c5083w 0x7cf53b92w 0x08c91294w) psEnd)
+-- The states: all zero, and 3 values below r in Montgomery form.
+def psSZ : PsState := pst feZero feZero feZero
+def psSP : PsState := pst (feToMont frMod (fe 0x12345678w 0x9abcdef0w 0x0fedcba9w 0x87654321w 0x11111111w 0x22222222w 0x33333333w 0x04444444w)) (feToMont frMod (fe 0xdeadbeefw 0x01234567w 0x89abcdefw 0xfedcba98w 0x76543210w 0x0badf00dw 0xcafebabew 0x15555555w)) (feToMont frMod (fe 0x00000007w 0w 0w 0w 0w 0w 0w 0w))
+def psC0Z : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psR0 psSZ) (poseidonPerm frMod psMdsFr psR0 psSZ))
+def psC0P : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psR0 psSP) (poseidonPerm frMod psMdsFr psR0 psSP))
+def psCFZ : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRF psSZ) (poseidonPerm frMod psMdsFr psRF psSZ))
+def psCFP : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRF psSP) (poseidonPerm frMod psMdsFr psRF psSP))
+def psCPZ : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRP psSZ) (poseidonPerm frMod psMdsFr psRP psSZ))
+def psCPP : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRP psSP) (poseidonPerm frMod psMdsFr psRP psSP))
+def psCFPZ : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRFP psSZ) (poseidonPerm frMod psMdsFr psRFP psSZ))
+def psCFPP : Nat := either (fun (u : Unit) => 0) (fun (u : Unit) => 1) (psEqC (poseidonPermC frMod psMdsFr psRFP psSP) (poseidonPerm frMod psMdsFr psRFP psSP))

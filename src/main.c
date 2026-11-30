@@ -138,7 +138,11 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
   out = fopen(opt->out_path, "wb");
   if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
   ok = target_write(&prog, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, out, stderr);
-  return fclose(out) == 0 && ok ? 0 : 1;
+  ok = fclose(out) == 0 && ok;
+  /* S9b u7b (Q-S9b-u7-4 (a)): the file opens before the emit (138), so
+     an emit refusal (WASM_LOCALS) removes it: no truncated -o file. */
+  if (!ok) remove(opt->out_path);
+  return ok ? 0 : 1;
 }
 
 static int run(const Options *opt, Arena *arena, Diag *diag) {

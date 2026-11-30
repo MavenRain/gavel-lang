@@ -499,12 +499,14 @@ def szIsZ : Size -> Sum Unit Unit :=
 def szDec : Size -> Size :=
   fun (y : Size) => elim (fun (b : Size) => Size) sz0 (fun (b : Size) (ihb : Size) => b) y
 -- szLe x y is inr unit when x <= y (S7, Q-S7-9 (a)): the szEq step with
--- one ih call for each step; only the base changes.
+-- one ih call for each step; only the base changes. S9b DEC-12b: the
+-- lowering seals szLe as amLe and gives a word compare; the two binders are
+-- at the start, as in amLe (eval.c seal_add counts them).
 def szLe : Size -> Size -> Sum Unit Unit :=
-  fun (x : Size) => elim (fun (a : Size) => Size -> Sum Unit Unit)
+  fun (x : Size) (y : Size) => (elim (fun (a : Size) => Size -> Sum Unit Unit)
     (fun (y : Size) => inr unit)
     (fun (a : Size) (ih : Size -> Sum Unit Unit) => fun (y : Size) =>
-      elim (fun (s : Sum Unit Unit) => Sum Unit Unit) (fun (u : Unit) => ih (szDec y)) (fun (u : Unit) => inl unit) (szIsZ y)) x
+      elim (fun (s : Sum Unit Unit) => Sum Unit Unit) (fun (u : Unit) => ih (szDec y)) (fun (u : Unit) => inl unit) (szIsZ y)) x) y
 def szLt : Size -> Size -> Sum Unit Unit := fun (x : Size) (y : Size) => szLe (szS x) y
 def szEq : Size -> Size -> Sum Unit Unit :=
   fun (x : Size) => elim (fun (a : Size) => Size -> Sum Unit Unit)
@@ -912,8 +914,11 @@ def kcAbsorb1 : Fe -> Fe -> Fe -> Fe -> Fe -> KState :=
 -- the byte 0x80 at byte 135 (lane 16).
 def kcAbsorb2 : KState -> Fe -> KState :=
   fun (s : KState) (m : Fe) => kst (lnXor (kq0 s) (kcLane (fe5 m) (fe4 m))) (lnXor (kq1 s) (kcLane (fe3 m) (fe2 m))) (lnXor (kq2 s) (kcLane (fe1 m) (fe0 m))) (lnXor (kq3 s) (lane 0x00000001w 0x00000000w)) (kq4 s) (kq5 s) (kq6 s) (kq7 s) (kq8 s) (kq9 s) (kq10 s) (kq11 s) (kq12 s) (kq13 s) (kq14 s) (kq15 s) (lnXor (kq16 s) (lane 0x00000000w 0x80000000w)) (kq17 s) (kq18 s) (kq19 s) (kq20 s) (kq21 s) (kq22 s) (kq23 s) (kq24 s)
+-- kcHash160 rcs a b c d m is keccak256 of the 160 bytes (2 blocks). It
+-- calls keccakFC, the C builtin with the meaning of keccakF (S9b, USER
+-- ruling Q-S9b-u2-1 (a)).
 def kcHash160 : KRcs -> Fe -> Fe -> Fe -> Fe -> Fe -> Fe :=
-  fun (rcs : KRcs) (a : Fe) (b : Fe) (c : Fe) (d : Fe) (m : Fe) => kcDigest (keccakF rcs (kcAbsorb2 (keccakF rcs (kcAbsorb1 a b c d m)) m))
+  fun (rcs : KRcs) (a : Fe) (b : Fe) (c : Fe) (d : Fe) (m : Fe) => kcDigest (keccakFC rcs (kcAbsorb2 (keccakFC rcs (kcAbsorb1 a b c d m)) m))
 -- kcReduce m x subtracts m from x at most 5 times, while x >= m. It gives
 -- x mod m for each x < 6 m (2^256 < 6 r for the scalar field r).
 def kcReduce : Fe -> Fe -> Fe := fun (m : Fe) (x : Fe) => feCondSub m (feCondSub m (feCondSub m (feCondSub m (feCondSub m x))))
@@ -930,8 +935,8 @@ family PsState := pst (ps0 : Fe) (ps1 : Fe) (ps2 : Fe)
 -- The MDS matrix, row by row.
 family PsMds := psMds (psM00 : Fe) (psM01 : Fe) (psM02 : Fe) (psM10 : Fe) (psM11 : Fe) (psM12 : Fe) (psM20 : Fe) (psM21 : Fe) (psM22 : Fe)
 -- The round constants, one item for each round. psFull is a full round and
--- psPart is a partial round. The list is a binder of poseidonPerm, thus the
--- check does not unroll the rounds.
+-- psPart is a partial round. The list is a binder of poseidonPerm and an
+-- argument of poseidonPermC, thus the check does not unroll the rounds.
 family PsRcs := psEnd | psFull (psFa : Fe) (psFb : Fe) (psFc : Fe) (psFRest : PsRcs) | psPart (psPa : Fe) (psPb : Fe) (psPc : Fe) (psPRest : PsRcs)
 -- psFLet x k is k x. It binds one value.
 def psFLet : Fe -> (Fe -> Fe) -> Fe := fun (x : Fe) (k : Fe -> Fe) => k x
@@ -955,9 +960,11 @@ def poseidonPerm : FeMod -> PsMds -> PsRcs -> PsState -> PsState :=
     (fun (a : Fe) (b : Fe) (c : Fe) (t : PsRcs) (ih : PsState -> PsState) => fun (s : PsState) => ih (psFullRound md mx a b c s))
     (fun (a : Fe) (b : Fe) (c : Fe) (t : PsRcs) (ih : PsState -> PsState) => fun (s : PsState) => ih (psPartRound md mx a b c s)) rcs
 -- poseidon2 md mx rcs x y is element 0 of the permutation of (0, x, y): the
--- Poseidon hash of 2 inputs (828 feMulC).
+-- Poseidon hash of 2 inputs. It calls poseidonPermC, the C builtin with the
+-- meaning of poseidonPerm (S9b, USER ruling Q-S9b-u2-1 (a)). The spend is
+-- 64 x 18 for each full round and 64 x 12 for each partial round.
 def poseidon2 : FeMod -> PsMds -> PsRcs -> Fe -> Fe -> Fe :=
-  fun (md : FeMod) (mx : PsMds) (rcs : PsRcs) (x : Fe) (y : Fe) => ps0 (poseidonPerm md mx rcs (pst feZero x y))
+  fun (md : FeMod) (mx : PsMds) (rcs : PsRcs) (x : Fe) (y : Fe) => ps0 (poseidonPermC md mx rcs (pst feZero x y))
 -- The data of `cryptotool poseidon`: the MDS matrix and the round constants
 -- of src/crypto/poseidon.c on the scalar field r, in Montgomery form.
 def psMdsFr : PsMds := psMds (fe 0x56fcf3d7w 0xf2e8909aw 0x45ed8c1dw 0x8019ce31w 0x28616418w 0xdda896a2w 0xffc885e1w 0x0e5ed723w) (fe 0xd66c0469w 0x3158f311w 0x69f040a0w 0x9511d96fw 0xb22127bfw 0xbc6996e5w 0xa7c9122aw 0x07e69e17w) (fe 0x169969b0w 0x28f45876w 0xe30a7649w 0x3d6ded69w 0x4c9b23ddw 0x79aed612w 0xffadf517w 0x03cf3048w) (fe 0x46474dd5w 0x670d8bd9w 0x0bf07baew 0x56daed80w 0xcca20e6dw 0x5c98d51ew 0xa18b0028w 0x1a3491edw) (fe 0x2ba79c47w 0xf0193e57w 0x6ee2dac5w 0x5fb2e46aw 0xb6ffb984w 0x6892f0d5w 0x49661413w 0x0df1dabdw) (fe 0xcaab272dw 0x3293bffcw 0xb11c4e1fw 0x85cbae38w 0xc8757b3cw 0x67208956w 0xb6c9d981w 0x17ca537aw) (fe 0xd2802757w 0xcc226561w 0x5bb9f4edw 0xfcfbd22fw 0xce2b8678w 0xc8ef58acw 0x1bae9c88w 0x05984bb4w) (fe 0x76bfeefdw 0x17561a51w 0x100061afw 0x1cd5d7bew 0xdce7646cw 0x714cefb2w 0xf2173fe9w 0x0043bf61w) (fe 0x1c729128w 0x4c72e3c5w 0x170d616cw 0xd35b9fd9w 0x4ab700a6w 0x4d095dc7w 0x6dc5d39bw 0x1282bdf7w)

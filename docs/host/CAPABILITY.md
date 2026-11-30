@@ -35,7 +35,7 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
 
 ## Overflow tests on Wasm
 
-- `ADD_CARRY` is `a + b < a`, modulo 2^64 (`src/wasm.c:177`).
+- `ADD_CARRY` is `a + b < a`, modulo 2^64 (`src/wasm.c:288`).
 - `SUB` is `select(a - b, 0, a >= b)`.
 - `test/ir/natops.lang` covers the edge value 18446744073709551615:
   `addOr 18446744073709551615 1` is 0 (`natAdd` gives `none`),
@@ -56,26 +56,27 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
 - All memory of `langc` comes from one arena with a limit of 1 GiB
   (`src/main.c:12`). A run that reaches it stops with `OOM`.
   `langc eval test/ir/spine.lang foldOnes 4294967296` stops with `OOM`.
-- The Wasm memory has a fixed size (`src/wasm.c:374`): minimum = maximum =
+- The Wasm memory has a fixed size (`src/wasm.c:2083`): minimum = maximum =
   the pages of the largest heap end of an entry (its heap base + its heap
-  bound), at least 1 page. The allocator has no check (`src/wasm.c:306`).
+  bound), at least 1 page. The allocator has no check (`src/wasm.c:515`).
   An entry with no static heap bound refuses (`REFUSE_LOWER`,
   `test/ir/spine.lang`).
-- The Wasm writer stops at a statement nesting of 2000 (`src/wasm.c:33`).
+- The Wasm writer stops at a statement nesting of 2000 (`src/wasm.c:49`).
   The IR printer stops at 4000 (`src/front/lower.c:16`).
 - A loop over a list spine has a fuel of 2^63 steps
-  (`src/front/lower.c:913`). A spine walk whose allocations exceed the
+  (`src/front/lower.c:951`). A spine walk whose allocations exceed the
   static heap limit refuses during lowering. In a host-form entry, the
-  walk over a list with a bound (`Bids`: 1024, `src/front/check.c:4283`)
-  has the fuel bound + 1 (`src/front/lower.c:1400`). A list above the
+  walk over a list with a bound (`Bids`: 1024, `src/front/check.c:4335`)
+  has the fuel bound + 1 (`src/front/lower.c:1560`). A list above the
   bound gives the status 1, never a short walk.
-- `langc eval` takes a kit `Amount` argument from 0 to 16
-  (`EVAL_AMOUNT_MAX`, `src/front/check.c:5264`): `leOf 17 0` gives
-  `EVAL_ARGS` (exit 2). The evaluator keeps `Amount` unary, and the inner
-  elim of `amLe` and `amSelect` computes each `ih` before the step, so one
-  compare costs about 2^min(x, y) arena units. From about 21, a compare
-  stops with `OOM`. In Wasm an Amount is one `i64` word, with no such
-  limit.
+- `langc eval` takes a kit `Amount` argument from 0 to 256
+  (`EVAL_AMOUNT_MAX`, `src/front/check.c:5506`). A larger argument gives
+  `EVAL_ARGS` (exit 2). The evaluator keeps `Amount` unary. It does not
+  compute an `ih` that the step does not use. Without that skip,
+  `leOf 256 256` stops with `OOM` (the arena limit). `amLe` gets
+  `EVAL_DEPTH` at 666, and `amLe` of `amMax` or `amMin` gets it at 499,
+  so the bound 256 has a margin (`docs/PLAN.md` Q-S9-11). In Wasm an
+  Amount is one `i64` word, with no such limit.
 - The static heap bound of a loop is the heap of its body times its fuel.
   `bdArg` and `bdSecond` walk the bids inside a walk step, so the bound of
   an outcome entry grows with the square of the list bound: `hlOut`
@@ -94,7 +95,7 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
   (tail : F)` with a bound, and it comes after each scalar parameter.
 - In a module with a host-form entry, an entry named `memory` refuses:
   `REFUSE_LOWER: memory: the name memory clashes with the memory export of
-  the host form` (`src/front/lower.c:1936`, `test/ir/memclash.lang`,
+  the host form` (`src/front/lower.c:2449`, `test/ir/memclash.lang`,
   Q-S9-39 (a)). A module with no host-form entry has no memory export, so
   `def memory` stays an entry (`test/ir/memnohost.lang`). The allocator
   `alloc` has no export.
@@ -106,8 +107,13 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
   and `wasm-objdump`, runs `build/notraptool` on each differential module,
   checks 7 bad modules, and compares 2747 evaluator and Wasm results with
   0 mismatches. The T1 rows of `outcomeT1` give 18 differential and 5
-  golden results with 0 mismatches. One gate run takes about 1050 s of
-  CPU time.
+  golden results with 0 mismatches. The gate CPU budget is 1050 s. The
+  S9b gate CPU of record is 941.6 s of children CPU, from a run at load
+  27 to 29 (`docs/PLAN.md` section 1, 2026-11-14).
+- S9b adds two base ops to `langc eval` in C: `keccakFC` and
+  `poseidonPermC` (`src/front/eval.c`, Q-S9b-u2-1 (a)). Each takes fuel
+  steps: 155 for each Keccak round, 64 x 18 for a full Poseidon round and
+  64 x 12 for a partial Poseidon round.
 - `langc --kit build examples/entries.lang -o OUT` writes a module of
   193 bytes for three entries.
 
@@ -118,10 +124,10 @@ counted loops and bounded loops. It has no calls, no function values and
 no stack of its own. Two programs need more than that. The lowering
 refuses them with a HOST-LIMIT code. These are not defects.
 
-- `REFUSE_RUNTIME_CLOSURE` (`src/front/lower.c:583`): a function value
+- `REFUSE_RUNTIME_CLOSURE` (`src/front/lower.c:615`): a function value
   must exist at run time, for example as the result of a `fold`. The IR
   has no closures. `test/ir/closure.lang` is the gate case.
-- `REFUSE_RUNTIME_TREE` (`src/front/lower.c:1203`): a `fold` walks a value
+- `REFUSE_RUNTIME_TREE` (`src/front/lower.c:1249`): a `fold` walks a value
   of a family with two or more recursive fields, and the value exists
   only at run time. A loop walks one spine. A tree needs recursion or an
   explicit stack. `test/ir/tree.lang` is the gate case.

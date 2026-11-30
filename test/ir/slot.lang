@@ -1,0 +1,17 @@
+-- S9b u4a slot entries (s65 W3): the u4a-probe defs as one module.
+def pEq : Handle -> Handle -> AucID := fun (a : Handle) (b : Handle) => aucId (elim (fun (s : Sum Unit Unit) => Size) (fun (u : Unit) => sz0) (fun (u : Unit) => szS sz0) (hdEq a b))
+def pTag : Handle -> Handles -> Sum Unit Unit := fun (h : Handle) (hs : Handles) => hlHas h hs
+def pVerdict : Sum Unit Unit -> Reason -> Verdict := fun (s : Sum Unit Unit) (w : Reason) => vdCheck s w valid
+def Choice : Type 0 := Sum Unit Unit
+def flip : Choice -> Choice := fun (c : Choice) => either (fun (u : Unit) => inr unit) (fun (u : Unit) => inl unit) c
+def pUnit : Handle -> Bids -> Unit := fun (h : Handle) (bs : Bids) => unit
+def pCcount : Committee -> Hash -> Certificate -> Size := fun (c : Committee) (h : Hash) (cs : Certificate) => ctCount (cmMembers c) h cs
+def pStat : Sum Unit Unit -> Reason -> Sum Unit Reason := fun (s : Sum Unit Unit) (w : Reason) => either (fun (u : Unit) => inl unit) (fun (u : Unit) => inr w) s
+def pBids : Handle -> Bids -> Bids := fun (h : Handle) (bs : Bids) => bs
+def pGrow : Handle -> Bids -> Bids := fun (h : Handle) (bs : Bids) => bdCons amZero bs
+def pBopt : Handle -> Sum Unit Unit -> Bids -> Sum Unit Bids := fun (h : Handle) (s : Sum Unit Unit) (bs : Bids) => either (fun (u : Unit) => inl unit) (fun (u : Unit) => inr bs) s
+def pSum : Sum Unit Unit -> AucID := fun (s : Sum Unit Unit) => aucId (elim (fun (k : Sum Unit Unit) => Size) (fun (u : Unit) => sz0) (fun (u : Unit) => szS sz0) s)
+def pLe : Committee -> Size -> Sum Unit Unit := fun (c : Committee) (y : Size) => szLe (cmT c) y
+def pCert : Committee -> Hash -> Certificate -> Sum Unit Unit := fun (c : Committee) (h : Hash) (cs : Certificate) => checkCert c h cs
+def pSb : Handle -> SealedBids -> Sum Unit Unit := fun (h : Handle) (bs : SealedBids) => elim (fun (k : SealedBids) => Sum Unit Unit) (inl unit) (fun (b : SealedBid) (r : SealedBids) (ih : Sum Unit Unit) => ih) bs
+def pBl : Handle -> Ballots -> Sum Unit Unit := fun (h : Handle) (bs : Ballots) => elim (fun (k : Ballots) => Sum Unit Unit) (inl unit) (fun (b : Ballot) (r : Ballots) (ih : Sum Unit Unit) => ih) bs

@@ -21,6 +21,11 @@ const call = ([entry, ...words]) => {
     const last = words.at(-1) ?? "";
     const host = /^out:\d+$/.test(last);
     const rest = host ? words.slice(0, -1) : words;
+    // S9b u7b (Q-S9b-u7-3 (b), D-u6-1): a slot call (a row with an `at:`
+    // word) starts on a zero memory. The module has no data section
+    // (wasm.c), thus a zero memory is the memory of a new instance, and
+    // the cells that earlier rows leave do not change the result of a row.
+    if (rest.some((x) => x.startsWith("at:"))) new Uint8Array(instance.exports.memory.buffer).fill(0);
     // S9a (D41): a word `at:B:W,W,...` is not an argument. Before the call,
     // the harness writes the u64 words W at the byte B of the memory.
     for (const w of rest.filter((x) => x.startsWith("at:"))) {

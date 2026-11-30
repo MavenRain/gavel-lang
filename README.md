@@ -5,7 +5,11 @@ under an off-chain threshold authority that amends itself. It comes from
 lang-template with the tcc-wasm host. The reference is arXiv:2606.14939
 (see `design/DIGEST-2606.14939.md`). No program can have a runtime error.
 
-Status: S8b DONE (commit pending), S8c NEXT. S8b adds the BN254 pairing,
+Status: S9b DONE (commit pending), S9c NEXT. S9b adds the T1 entries
+`admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1`, with
+the crypto prelude as emitted Wasm kernels. S9a: the kernel lowering to
+Wasm with `outcomeT1` as the first T1 entry. S8c: ChaCha20, the seed input
+and the MPC output check. S8b: the BN254 pairing,
 the Groth16 verifier and the golden Noir proofs (`elgVrf`, `outcomeVrf`,
 `shareVrf`). S8a: keccak-256,
 Poseidon, the BN254 G1 curve, the Schnorr check, signed certificates and

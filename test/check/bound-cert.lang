@@ -1,0 +1,8 @@
+-- REFUSE_BOUND (S9b u4a, Q-S9b-u4a-3): a closed certificate with 1025 entries
+def addCert : Certificate -> Certificate := fun (cs : Certificate) => ctCons (party fxKey1) fxKey1 feZero cs
+def addCert4 : Certificate -> Certificate := fun (cs : Certificate) => addCert (addCert (addCert (addCert cs)))
+def addCert16 : Certificate -> Certificate := fun (cs : Certificate) => addCert4 (addCert4 (addCert4 (addCert4 cs)))
+def addCert64 : Certificate -> Certificate := fun (cs : Certificate) => addCert16 (addCert16 (addCert16 (addCert16 cs)))
+def addCert256 : Certificate -> Certificate := fun (cs : Certificate) => addCert64 (addCert64 (addCert64 (addCert64 cs)))
+def addCert1024 : Certificate -> Certificate := fun (cs : Certificate) => addCert256 (addCert256 (addCert256 (addCert256 cs)))
+def big : Certificate := addCert (addCert1024 ctNil)

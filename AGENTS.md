@@ -4,6 +4,23 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S9b
+
+- S9b makes `admit`, `slash`, `release`, `authorize` and `amendCheck` T1
+  entries. The wrappers `admitT1`, `slashT1`, `releaseT1`, `authorizeT1`
+  and `amendCheckT1` are in `domain/t1.lang`, with `outcomeT1` (S9a).
+- The crypto prelude runs in Wasm as emitted kernels: `feMulC`, `keccakFC`,
+  `poseidonPermC`, `ptMulC` and `pairCheckC`. `src/wasm.c` writes the
+  kernel functions after the entries. The kernels use a fixed scratch
+  area: 4096 bytes, or 65536 bytes in a module with the pairing kernel.
+- A T1 entry of S9b has the fixed-slot form. It returns a status: 0 = ok,
+  1 = a bound or tag guard, 2 = a law fails. The host reads an out list
+  only on the status 0. `docs/host/README.md` gives the layout.
+- The eval Amount limit is 256. A closed `Certificate` with more than 1024
+  entries gives `REFUSE_BOUND`.
+- Next is S9c: `paramsAt` and replay (the Log). `docs/PLAN.md` section 12
+  has the rows S8a to S9a. The rest of the state is as at S8, below.
+
 ## State at S8
 
 - S8 adds the machine `Word` (uint32, wraps) and its ops `wAdd`, `wSub`,
