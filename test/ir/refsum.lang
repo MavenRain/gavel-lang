@@ -1,0 +1,2 @@
+-- S9c u1b (R-ref-1): a slot definition with a result that has no out form.
+def refSum : Params -> Sum Unit (Sum Unit Params) := fun (p : Params) => inl unit

@@ -9,9 +9,9 @@
      result is an i64. Each entry first resets the heap pointer to its heap
      base (0 for an old-form entry), and it sets a Flag parameter to 1 when
      it is not 0.
-   - S9a: a host-form entry (IrFunc out_words != 0) returns a status and
-     stores its result in the out words at bytes 0 to 63. Its heap base is
-     64. A module with such an entry exports memory 0 as "memory".
+   - A host-form entry (out_words or image_words is nonzero) returns a
+     status and stores its result in memory before its heap base. A module
+     with such an entry exports memory 0 as "memory".
    - S9b u3a: a module with an IR_STMT_KERNEL has the kernel functions after
      the entries. Kernel K (IR_KERNEL_*) is function 1 + the entry count +
      K; the internal helpers fe_mul, fe_add and fe_sub (S9b u3a2: and
@@ -2107,7 +2107,9 @@ static int part_exports(Sink *s, const void *arg) {
   int ok;
   /* S9a (Q-S9-1): a module with a host-form entry exports memory 0 as
      "memory". Each other module keeps its old bytes. */
-  for (i = 0; i < prog->func_count; i++) host = host || prog->funcs[i].out_words != 0u;
+  /* S9c u1a: an image entry is a host-form entry. */
+  for (i = 0; i < prog->func_count; i++)
+    host = host || prog->funcs[i].out_words != 0u || prog->funcs[i].image_words != 0u;
   ok = put_uleb(s, prog->func_count + (host ? 1u : 0u));
   for (i = 0; i < prog->func_count && ok; i++) {
     ok = put_name(s, prog->funcs[i].name) && put_byte(s, 0) && put_uleb(s, 1u + i);

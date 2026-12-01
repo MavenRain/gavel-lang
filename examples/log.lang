@@ -75,3 +75,19 @@ def p3Row : Path Verdicts (replay setup2 setup2 (lgCons setup2 setup2 setup2 (en
 def cmOI : Committee := committee (cmMembers (prCommittee setup)) s2 s1 refl refl
 def setupOI : Params := params (prRule setup) (amSucc amZero) cmOI (szS (szS (szS (szS sz0)))) (prSlot setup) (prStampEnd setup) (prRelease setup) refl refl
 def oi24 : Sum Unit Unit := authorize setupOI topicA (blCons (yesA p0) (blCons (yesA p1) (blCons (yesA p2) blNil)))
+-- S9c u4: the host fold on closed logs. forget drops the index and the
+-- proof field. The host fold of forget l gives the verdicts of replay l,
+-- and the Params after h steps are paramsAt l h.
+def hostAll : HostLog := forget setup setup2 logAll
+def hostRun : HostVerdicts := replayHost setup hostAll
+def hReplayAll : Path HostVerdicts (replayHost setup hostAll) (vdHost (replay setup setup2 logAll)) := refl
+def hReplaySA : Path HostVerdicts (replayHost setup2 (forget setup2 setup2 logSA)) (vdHost (replay setup2 setup2 logSA)) := refl
+def hAt0 : Path Params (paramsAtHost setup hostAll (height sz0)) (paramsAt setup setup2 logAll (height sz0)) := refl
+def hAt1 : Path Params (paramsAtHost setup hostAll (height s1)) (paramsAt setup setup2 logAll (height s1)) := refl
+def hAt5 : Path Params (paramsAtHost setup hostAll (height (szS (szS (szS (szS (szS sz0))))))) (paramsAt setup setup2 logAll (height (szS (szS (szS (szS (szS sz0))))))) := refl
+-- An amend entry with no ballots: amendCheck gives notAccepted and the
+-- host fold stops (status 2). The Params stay setup after the stop.
+def hostBad : HostLog := xlCons (xeAmend (amendment sz0 setup2 blNil) certAm) (forget setup2 setup2 logSA)
+def hostStop : HostVerdicts := replayHost setup hostBad
+def hStop : Path HostVerdicts (replayHost setup hostBad) (xvStop notAccepted) := refl
+def hStopAt : Path Params (paramsAtHost setup hostBad (height s2)) setup := refl

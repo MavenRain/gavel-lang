@@ -596,14 +596,19 @@ void ir_print(const IrProgram *prog, FILE *out) {
     for (k = 0; k < fn->param_count; k++)
       fprintf(out, "%s%s", k == 0 ? "" : ", ", scalar_word(fn->params[k]));
     fputs(") -> ", out);
-    if (fn->out_words != 0u)
+    /* S9c u1a (R-img-6): an image entry prints `out 0, image N`. Its slot
+       bytes do not include the image. */
+    if (fn->out_words != 0u || fn->image_words != 0u)
       fprintf(out, "out %u", (unsigned)fn->out_words);
     else
       fputs(scalar_word(fn->result), out);
+    if (fn->image_words != 0u)
+      fprintf(out, ", image %u", (unsigned)fn->image_words);
     /* S9b u4a W1b (D2): a host-form entry with no Wasm parameter is a slot
        entry. Its slots are the bytes from IR_HOST_HEAP_BASE to heap_base. */
-    if (fn->out_words != 0u && fn->param_count == 0u)
-      fprintf(out, ", %u slot bytes", (unsigned)(fn->heap_base - IR_HOST_HEAP_BASE));
+    if ((fn->out_words != 0u || fn->image_words != 0u) && fn->param_count == 0u)
+      fprintf(out, ", %u slot bytes",
+              (unsigned)(fn->heap_base - IR_HOST_HEAP_BASE - (uint64_t)8 * fn->image_words));
     fprintf(out, ", %u locals, %u heap words\n", (unsigned)fn->local_count, (unsigned)fn->heap_words);
     block_print(&fn->body, out, 1u);
   }
@@ -1989,6 +1994,137 @@ static int list_out(Low *l, Buf *b, const Entry *e, const IrExpr *base) {
          out_store(l, b, 0, ex_local(l, idx));
 }
 
+/* S9c u1a (Q-S9c-9 (a)): the place of the next word of a slot image. With
+   BASE NULL it is the constant byte BYTE + 8 * SLOT. Else it is the byte
+   BASE + 8 * SLOT (a cell of a list). */
+typedef struct {
+  const IrExpr *base;
+  uint64_t byte;
+  uint64_t slot;
+} ImageAt;
+
+/* S9c u1a: the next image word of AT := V. Adds 1 to AT->slot. */
+static int image_word(Low *l, Buf *b, ImageAt *at, const IrExpr *v) {
+  const IrExpr *to = at->base == NULL ? ex_const(l, at->byte + (uint64_t)8 * at->slot)
+                                      : ex_bin(l, IR_OP_ADD, at->base, ex_const(l, (uint64_t)8 * at->slot));
+  at->slot += 1u;
+  return to != NULL && poke(l, b, to, v);
+}
+
+static int image_core(Low *l, Buf *b, const Core *t, const IrExpr *v, ImageAt *at);
+
+/* S9c u1a (R-img-2, R-img-3): the image of the list at V, the inverse of
+   slot_list_load: the count word, then for each cell up to the bound the
+   words of each cons field before the tail. The walk goes down the cons
+   blocks ([1, fields, tail]). An unused cell gets 0 in each word. A cons
+   block after the bound gives the status 1. A cell has no list. */
+static int image_list(Low *l, Buf *b, uint32_t family, const IrExpr *v, ImageAt *at) {
+  const FamilyInfo *fam = &l->m->families[family];
+  const CtorInfo *c = &l->m->ctors[fam->first_ctor];
+  uint32_t bound = family_bound(l->m, family);
+  Buf body = buf_under(b);
+  Buf yes = buf_under(b);
+  Buf no = buf_under(b);
+  Buf stop = buf_under(b);
+  Buf go = buf_under(b);
+  ImageAt cell;
+  ImageAt zero;
+  uint64_t head;
+  uint64_t k;
+  uint32_t cur;
+  uint32_t idx;
+  uint32_t byte;
+  uint32_t n;
+  uint32_t i;
+  if (bound == 0u || at->base != NULL || fam->ctor_count != 2u || c[0].field_count != 0u || c[1].field_count < 2u)
+    return internal(l, "an image family with no slot form");
+  n = c[1].field_count - 1u;
+  cur = local_new(l);
+  idx = local_new(l);
+  byte = local_new(l);
+  cell.base = ex_local(l, byte);
+  cell.byte = 0;
+  cell.slot = 0;
+  zero = cell;
+  if (cell.base == NULL)
+    return 0;
+  for (i = 0; i < n; i++)
+    if (!image_core(l, &yes, c[1].fields[i].type, ex_load(l, ex_local(l, cur), 1u + i), &cell))
+      return 0;
+  for (k = 0; k < cell.slot; k++)
+    if (!image_word(l, &no, &zero, ex_const(l, 0)))
+      return 0;
+  head = at->byte + (uint64_t)8 * at->slot;
+  at->slot += 1u + (uint64_t)bound * cell.slot;
+  return set(l, b, cur, v) && set(l, b, idx, ex_const(l, 0)) && set(l, b, byte, ex_const(l, head + 8u)) &&
+         set(l, &yes, idx, ex_bin(l, IR_OP_ADD, ex_local(l, idx), ex_const(l, 1))) &&
+         set(l, &yes, cur, ex_load(l, ex_local(l, cur), 1u + n)) &&
+         st_if(l, &body, list_cons(l, cur), &yes, &no) &&
+         set(l, &body, byte, ex_bin(l, IR_OP_ADD, ex_local(l, byte), ex_const(l, (uint64_t)8 * cell.slot))) &&
+         st_repeat(l, b, ex_const(l, bound), &body) &&
+         emit(l, &stop, stmt_expr(l, IR_STMT_RETURN, ex_const(l, 1))) &&
+         st_if(l, b, list_cons(l, cur), &stop, &go) && poke(l, b, ex_const(l, head), ex_local(l, idx));
+}
+
+/* S9c u1a: the image of the value V of the family FAMILY, the inverse of
+   slot_family_load. A word family is its word. An enum is its tag (word 0
+   of its block). A record is the image of each field (field I is word 1 + I
+   of its block). A list is image_list. */
+static int image_family(Low *l, Buf *b, uint32_t family, const IrExpr *v, ImageAt *at) {
+  const FamilyInfo *fam = &l->m->families[family];
+  const CtorInfo *c = &l->m->ctors[fam->first_ctor];
+  uint32_t fields = 0;
+  uint32_t i;
+  if (v == NULL)
+    return 0;
+  if (word_family(l->m, family) != WORD_FAMILY_NONE)
+    return image_word(l, b, at, v);
+  for (i = 0; i < fam->ctor_count; i++)
+    fields += c[i].field_count;
+  if (fields == 0u)
+    return image_word(l, b, at, ex_load(l, v, 0));
+  if (fam->ctor_count != 1u)
+    return image_list(l, b, family, v, at);
+  for (i = 0; i < c->field_count; i++)
+    if (!image_core(l, b, c->fields[i].type, ex_load(l, v, 1u + i), at))
+      return 0;
+  return 1;
+}
+
+/* S9c u1a: the image of the value V of the field type T, the inverse of
+   slot_core_load. A Path field has no word. `Sum Unit Unit` is its tag (word
+   0 of its block). `Sealed A` is the image of its payload (word 1). */
+static int image_core(Low *l, Buf *b, const Core *t, const IrExpr *v, ImageAt *at) {
+  if (t != NULL && t->kind == CORE_PATHP)
+    return 1;
+  if (t == NULL || t->kind != CORE_OP)
+    return internal(l, "an image field with no slot form");
+  if (v == NULL)
+    return 0;
+  if (t->op == OP_NAT || t->op == OP_WORD || t->op == OP_FLAG)
+    return image_word(l, b, at, v);
+  if (t->op == OP_SUM)
+    return image_word(l, b, at, ex_load(l, v, 0));
+  if (t->op != OP_FAMILY)
+    return internal(l, "an image field with no slot form");
+  if (strcmp(l->m->families[t->inst].name, "Sealed") == 0)
+    return image_core(l, b, t->args[0], ex_load(l, v, 1), at);
+  return image_family(l, b, t->inst, v, at);
+}
+
+/* S9c u1a (Q-S9c-9 (a)): an image result. The slot image of the result block
+   at BASE goes to the byte after the slots of the entry, in the layout of a
+   parameter of the same family. */
+static int image_out(Low *l, Buf *b, const Entry *e, const IrExpr *base) {
+  ImageAt at;
+  at.base = NULL;
+  at.byte = IR_HOST_HEAP_BASE + (uint64_t)8 * e->slot_words;
+  at.slot = 0;
+  if (!image_family(l, b, e->result_family, base, &at))
+    return 0;
+  return at.slot == e->image_words ? 1 : internal(l, "image words that differ from the entry");
+}
+
 /* S9a (D5): the host form. The result block at R goes to the out words: a
    SWITCH on its tag, and the arm of each constructor stores the tag, its
    fields, and 0 in each other word (a block has only the words of its
@@ -2004,6 +2140,9 @@ static int host_out(Low *l, Buf *b, const Entry *e, const IrExpr *base) {
     return oom(l);
   if (base == NULL)
     return 0;
+  /* S9c u1a (Q-S9c-9 (a)): an image result goes to the image words. */
+  if (e->image_words != 0u)
+    return image_out(l, b, e, base);
   /* S9b u4a W2 (D4): a `Sum Unit Unit` result stores its tag. */
   if (e->result_sum)
     return out_store(l, b, 0, ex_load(l, base, 0));
@@ -2364,7 +2503,7 @@ static int lower_entry(Machine *m, uint32_t index, const Entry *e, IrFunc *fn) {
   l.m = m;
   l.watch_count = 0;
   l.watch_hit = 0;
-  l.host = e->out_words != 0u ? 1u : 0u;
+  l.host = e->out_words != 0u || e->image_words != 0u ? 1u : 0u; /* S9c u1a */
   l.local_count = e->param_count;
   m->def = m->defs[index].name;
   m->fuel = EVAL_FUEL_STEPS;
@@ -2392,7 +2531,9 @@ static int lower_entry(Machine *m, uint32_t index, const Entry *e, IrFunc *fn) {
   }
   if (!got(&l, v) || !lower(&l, &body, v, &r))
     return 0;
-  if (e->out_words != 0u ? !host_result(&l, &body, e, r) : !emit(&l, &body, stmt_expr(&l, IR_STMT_RETURN, r.w)))
+  /* S9c u1a: an image entry has the host form. */
+  if (e->out_words != 0u || e->image_words != 0u ? !host_result(&l, &body, e, r)
+                                                 : !emit(&l, &body, stmt_expr(&l, IR_STMT_RETURN, r.w)))
     return 0;
   fn->name = m->defs[index].name;
   fn->params = params;
@@ -2402,11 +2543,14 @@ static int lower_entry(Machine *m, uint32_t index, const Entry *e, IrFunc *fn) {
   fn->body = block_of(&body);
   fn->heap_words = 0;
   fn->out_words = e->out_words;
+  fn->image_words = e->image_words; /* S9c u1a */
   /* S9b u4a W1b (D2): the heap of a slot entry comes after its slots. */
   /* S9b u4a W2 (DEC-8): a list result adds the out-list slot after the slots. */
-  fn->heap_base = e->out_words != 0u ? IR_HOST_HEAP_BASE + IR_HOST_LIST_BYTES * e->list_count +
-                                           (uint64_t)8 * e->slot_words + (e->result_list != 0u ? IR_HOST_LIST_BYTES : 0u)
-                                     : 0u;
+  /* S9c u1a (R-img-4): the image words come after the slots, before the heap. */
+  fn->heap_base = e->out_words != 0u || e->image_words != 0u
+                      ? IR_HOST_HEAP_BASE + IR_HOST_LIST_BYTES * e->list_count + (uint64_t)8 * e->slot_words +
+                            (e->result_list != 0u ? IR_HOST_LIST_BYTES : 0u) + (uint64_t)8 * e->image_words
+                      : 0u;
   if (!heap_block(&fn->body, &fn->heap_words) || fn->heap_words > IR_HEAP_WORDS_MAX)
     return diag_fail(m->diag, "REFUSE_LOWER", m->def, "heap use has no static bound");
   return 1;
@@ -2420,7 +2564,7 @@ static int memory_clash(const IrProgram *prog) {
   int host = 0;
   int named = 0;
   for (i = 0; i < prog->func_count; i++) {
-    host = host || prog->funcs[i].out_words != 0u;
+    host = host || prog->funcs[i].out_words != 0u || prog->funcs[i].image_words != 0u; /* S9c u1a */
     named = named || strcmp(prog->funcs[i].name, "memory") == 0;
   }
   return host && named;
@@ -2440,6 +2584,10 @@ int lower_program(Machine *m, IrProgram *prog) {
   for (i = 0; i < m->def_count; i++) {
     m->fuel = EVAL_FUEL_STEPS;
     entry = m->defs[i].origin == ORIGIN_PROGRAM && entry_of(m, m->defs[i].type, &e) && !e.result_option;
+    /* S9c u1b (O-s1-1 (a), R-ref-1): a slot definition with a result that has
+       no out form is not dropped: the lowering refuses it by its name. */
+    if (m->defs[i].origin == ORIGIN_PROGRAM && e.refused)
+      return diag_fail(m->diag, "REFUSE_ENTRY_RESULT", m->defs[i].name, "the result type has no out form");
     if (entry && !lower_entry(m, i, &e, &funcs[n]))
       return 0;
     n += entry ? 1u : 0u;

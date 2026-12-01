@@ -39,8 +39,8 @@ typedef struct {
      family + 1 (0 = no list result). Out word 0 = the count, and the out-list
      slot after the slots holds the count word, then the element words. */
   uint32_t result_list;
-  /* S9a: out_words is the count of the out words of a host-form entry (0 =
-     an old-form entry). result_family is its result family. */
+  /* The number of words stored in the out region. Zero for old-form and
+     image entries. result_family identifies a family result. */
   uint32_t out_words;
   uint32_t result_family;
   /* S9b u4a (D1, D2): a slot entry has a parameter that is no S9a parameter
@@ -50,6 +50,15 @@ typedef struct {
   int slot;
   uint32_t param_slots[ENTRY_PARAMS_MAX];
   uint32_t slot_words;
+  /* S9c u1a (Q-S9c-9 (a), R-img-5): the slot words of an image result, 0 =
+     no image. For an image, out_words is 0 and result_family is its family. */
+  uint32_t image_words;
+  /* S9c u1b (O-s1-1 (a), R-ref-1, Q-S9c-12 (a), the narrow rule): 1 when
+     the parameters make a slot entry with a family parameter and the result
+     is a Sum or a family that is not a word family, with no out form and no
+     image form. entry_of gives 0 then, and the lowering refuses the
+     definition. */
+  int refused;
 } Entry;
 
 /* Checks the domain declarations, then the program, into M. Returns 1, or 0

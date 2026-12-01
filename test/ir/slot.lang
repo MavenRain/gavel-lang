@@ -15,3 +15,8 @@ def pLe : Committee -> Size -> Sum Unit Unit := fun (c : Committee) (y : Size) =
 def pCert : Committee -> Hash -> Certificate -> Sum Unit Unit := fun (c : Committee) (h : Hash) (cs : Certificate) => checkCert c h cs
 def pSb : Handle -> SealedBids -> Sum Unit Unit := fun (h : Handle) (bs : SealedBids) => elim (fun (k : SealedBids) => Sum Unit Unit) (inl unit) (fun (b : SealedBid) (r : SealedBids) (ih : Sum Unit Unit) => ih) bs
 def pBl : Handle -> Ballots -> Sum Unit Unit := fun (h : Handle) (bs : Ballots) => elim (fun (k : Ballots) => Sum Unit Unit) (inl unit) (fun (b : Ballot) (r : Ballots) (ih : Sum Unit Unit) => ih) bs
+-- S9c u1a image results (Q-S9c-9 (a)): the result is the slot image at the byte 64 + 8 * S.
+def imgParams : Params -> Params := fun (p : Params) => p
+def imgMembers : Params -> Members := fun (p : Params) => cmMembers (prCommittee p)
+def imgCons : Handles -> Handle -> Handles := fun (hs : Handles) (h : Handle) => hlCons h hs
+def imgSum : Sum Unit Unit -> Params -> Sum Unit Params := fun (s : Sum Unit Unit) (p : Params) => either (fun (u : Unit) => inl unit) (fun (u : Unit) => inr p) s

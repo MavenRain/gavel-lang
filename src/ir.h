@@ -152,12 +152,15 @@ typedef struct {
   uint32_t local_count; /* includes the parameters */
   IrBlock body;
   uint64_t heap_words; /* the ALLOC words on the longest path (S3) */
-  /* S9a: the host form. out_words is the count of the out words that the
-     entry stores (0 = an old-form entry). heap_base is the first byte of
-     the heap: 0 for an old-form entry, else IR_HOST_HEAP_BASE plus
-     IR_HOST_LIST_BYTES for each list parameter (D37). */
+  /* out_words is the count of words the entry stores in the out region.
+     heap_base is the first byte of the heap. For a host-form entry it
+     follows the reserved out region, parameter and result list slots,
+     fixed parameter slots and result image, as applicable. */
   uint32_t out_words;
   uint64_t heap_base;
+  /* S9c u1a (Q-S9c-9 (a)): the image of an image result is the image_words
+     words before heap_base. 0 = no image. */
+  uint32_t image_words;
 } IrFunc;
 
 typedef struct {

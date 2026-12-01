@@ -5365,6 +5365,17 @@ static int slot_value(const Machine *m, const Value *t, uint64_t *words) {
   return t->argc == 0u && slot_family(m, t->inst, 0u, 0, words);
 }
 
+/* S9c u1a (Q-S9c-9 (a)): the slot words of the result type T of a slot
+   entry with SLOTS parameter slot words, by the rules of slot_family. 0 when
+   T has no slot form. A word family has no image (D-s4-1): a def with the
+   result Size or Amount and no out form stays no entry. */
+static uint32_t image_slot_words(const Machine *m, const Value *t, uint64_t slots) {
+  uint64_t words = 0;
+  int ok = t->argc == 0u && word_family(m, t->inst) == WORD_FAMILY_NONE &&
+           slot_family(m, t->inst, 0u, 0, &words) && slots + words <= ENTRY_SLOT_WORDS_MAX;
+  return ok ? (uint32_t)words : 0u;
+}
+
 int entry_of(Machine *m, const Value *type, Entry *out) {
   const Value *t = type;
   uint64_t slots = 0; /* S9b u4a: the slot words of the parameters so far */
@@ -5426,6 +5437,12 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
                          : 0u;
   out->out_words = out->result_list != 0u ? 1u : out->out_words;
   out->result_family = out->result_list != 0u ? t->inst : out->result_family;
+  /* S9c u1a (Q-S9c-9 (a)): a slot entry with a family result that has no out
+     form gives the slot image of the result. */
+  out->image_words = !s9a && !out->result_option && out->out_words == 0u && val_is(t, OP_FAMILY)
+                         ? image_slot_words(m, t, slots)
+                         : 0u;
+  out->result_family = out->image_words != 0u ? t->inst : out->result_family;
   /* S9b u4a (D2, D6): a slot entry has no S9a list field; an S9a entry has
      no slot field. W1: a slot entry has a host-form result (the out forms
      of D4 and the status 2 of D5 come with W2). */
@@ -5437,7 +5454,17 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
     /* S9b s52 (ruling b): a slot entry has a family that is not a word
        family as a parameter or as the result. A signature of only scalars,
        Unit and Sum is no entry. */
-    return out->out_words != 0u && (fam || (val_is(t, OP_FAMILY) && word_family(m, t->inst) == WORD_FAMILY_NONE));
+    /* S9c u1b (R-ref-1, Q-S9c-12 (a), the narrow rule): with a family
+       parameter, a result that is a Sum or a family that is not a word
+       family, with no out form and no image form, is a refused result. A
+       Path, Word, Nat, Flag, Unit or word family result stays a helper
+       definition with no message. A type with more parameters than the
+       entry form holds (t is a function type) stays no entry. */
+    out->refused = fam && out->out_words == 0u && out->image_words == 0u && t != NULL && t->kind != VAL_PI &&
+                   (val_is(t, OP_SUM) || (val_is(t, OP_FAMILY) && word_family(m, t->inst) == WORD_FAMILY_NONE));
+    /* S9c u1a: an image result is a host-form result. */
+    return (out->out_words != 0u || out->image_words != 0u) &&
+           (fam || (val_is(t, OP_FAMILY) && word_family(m, t->inst) == WORD_FAMILY_NONE));
   }
   memset(out->param_slots, 0, sizeof out->param_slots);
   /* S9a (D36): an entry with a list parameter has a host-form result. */
@@ -5879,6 +5906,137 @@ static int slot_out_field(Machine *m, const FieldInfo *f, const Value *x, uint64
   return t != NULL && host_word(m, t, x, out);
 }
 
+/* S9c u1a (Q-S9c-9 (a), R-img-7): the slot image of a result value, the
+   inverse of the slot_arg readers. AT is the next word and COUNT is the
+   words of the image. OVER is 1 when a list has more cells than its bound. */
+typedef struct {
+  uint64_t *words;
+  uint64_t count;
+  uint64_t at;
+  int over;
+} Image;
+
+/* S9c u1a: the next image word := W. Returns 0 when the image is full. */
+static int image_put(Image *im, uint64_t w) {
+  if (im->at >= im->count)
+    return 0;
+  im->words[im->at] = w;
+  im->at += 1u;
+  return 1;
+}
+
+static int image_family_words(Machine *m, uint32_t family, const Value *x, Image *im);
+
+/* S9c u1a: the image words of the value X of the field type T, in the order
+   of slot_core_load in lower.c. A Path field has no word. */
+static int image_core_words(Machine *m, const Core *t, const Value *x, Image *im) {
+  uint64_t w = 0;
+  if (t != NULL && t->kind == CORE_PATHP)
+    return 1;
+  if (t == NULL || t->kind != CORE_OP || x == NULL)
+    return 0;
+  if (t->op == OP_NAT || t->op == OP_WORD || t->op == OP_FLAG)
+    return host_word(m, t, x, &w) && image_put(im, w);
+  if (t->op == OP_SUM)
+    return (val_is(x, OP_INL) || val_is(x, OP_INR)) && image_put(im, val_is(x, OP_INR) ? 1u : 0u);
+  if (t->op != OP_FAMILY)
+    return 0;
+  if (strcmp(m->families[t->inst].name, "Sealed") == 0)
+    return val_is(x, OP_CTOR) && x->argc == 2u && t->argc == 1u && image_core_words(m, t->args[0], x->args[1], im);
+  return image_family_words(m, t->inst, x, im);
+}
+
+/* S9c u1a: the image of the list value X: the count word, the words of each
+   cons field before the tail for each cell, then 0 in each word of the
+   unused cells. A cons cell after the bound sets OVER. */
+static int image_list_words(Machine *m, uint32_t family, const Value *x, Image *im) {
+  const FamilyInfo *fam = &m->families[family];
+  const CtorInfo *cons = &m->ctors[fam->first_ctor + 1u];
+  uint32_t bound = family_bound(m, family);
+  uint64_t head = im->at;
+  uint64_t cell = 0;
+  uint64_t pad;
+  uint32_t n = 0;
+  uint32_t i;
+  int ok = bound != 0u && fam->ctor_count == 2u && cons->field_count >= 2u && image_put(im, 0u) &&
+           slot_fields(m, cons, cons->field_count - 1u, 0u, 1, &cell);
+  while (ok && n < bound && val_is(x, OP_CTOR) && x->inst == fam->first_ctor + 1u &&
+         x->argc == cons->field_count) {
+    for (i = 0; ok && i + 1u < cons->field_count; i++)
+      ok = image_core_words(m, cons->fields[i].type, x->args[i], im);
+    x = x->args[cons->field_count - 1u];
+    n++;
+  }
+  if (ok && val_is(x, OP_CTOR) && x->inst == fam->first_ctor + 1u) {
+    im->over = 1;
+    return 1;
+  }
+  ok = ok && val_is(x, OP_CTOR) && x->inst == fam->first_ctor && x->argc == 0u;
+  for (pad = ok ? (uint64_t)(bound - n) * cell : 0u; ok && pad != 0u; pad--)
+    ok = image_put(im, 0u);
+  if (ok)
+    im->words[head] = n;
+  return ok;
+}
+
+/* S9c u1a: the image words of the value X of the family FAMILY, by the rules
+   of slot_family: a word family is its word, an enum is its constructor
+   number, a record is the words of its fields, a list is image_list_words. */
+static int image_family_words(Machine *m, uint32_t family, const Value *x, Image *im) {
+  const FamilyInfo *fam = &m->families[family];
+  const CtorInfo *c = &m->ctors[fam->first_ctor];
+  const Value *rest = NULL;
+  uint64_t w = 0;
+  uint32_t fields = 0;
+  uint32_t i;
+  int ok;
+  if (x == NULL)
+    return 0;
+  if (word_family(m, family) != WORD_FAMILY_NONE)
+    return word_chain(m, family, x, &w, &rest) && rest == NULL && image_put(im, w);
+  if (!val_is(x, OP_CTOR) || m->ctors[x->inst].family != family)
+    return 0;
+  for (i = 0; i < fam->ctor_count; i++)
+    fields += c[i].field_count;
+  if (fields == 0u)
+    return image_put(im, x->inst - fam->first_ctor);
+  if (fam->ctor_count != 1u)
+    return image_list_words(m, family, x, im);
+  ok = x->argc == c->field_count;
+  for (i = 0; ok && i < c->field_count; i++)
+    ok = image_core_words(m, c->fields[i].type, x->args[i], im);
+  return ok;
+}
+
+/* S9c u1a (R-img-7): the result line of an image entry (image_out in
+   lower.c): 1 when a list of the result is above its bound, else 0 and each
+   word of the slot image. */
+static int image_print(Machine *m, const char *name, const Entry *e, const Value *v, FILE *out) {
+  Image im;
+  uint64_t k;
+  int ok;
+  im.words = arena_alloc(m->arena, (size_t)e->image_words * sizeof *im.words);
+  im.count = e->image_words;
+  im.at = 0;
+  im.over = 0;
+  if (im.words == NULL)
+    return diag_fail(m->diag, "OOM", name, "out of memory") + 1;
+  ok = image_family_words(m, e->result_family, v, &im);
+  if (!ok || (!im.over && im.at != im.count)) {
+    diag_fail(m->diag, "EVAL_ENTRY", name, "the entry did not compute an out value");
+    return 1;
+  }
+  if (im.over) {
+    fputs("1\n", out);
+    return 0;
+  }
+  fputs("0", out);
+  for (k = 0; k < im.count; k++)
+    fprintf(out, " %llu", (unsigned long long)im.words[k]);
+  fputs("\n", out);
+  return 0;
+}
+
 /* S9b u4b W2: the result line of a slot entry (host_result in lower.c):
    `Sum Unit R` inl = 2, inr = the form of R; `Sum Unit Unit` = 0 and the
    tag; a list = 0 and the count, or 1 above the bound (list_out); a family
@@ -5896,6 +6054,9 @@ static int slot_print(Machine *m, const char *name, const Entry *e, const Value 
     return 0;
   }
   v = !e->result_status2 ? v : val_is(v, OP_INR) ? v->args[0] : NULL;
+  /* S9c u1a: an image result prints its slot image. */
+  if (e->image_words != 0u)
+    return image_print(m, name, e, v, out);
   if (e->result_sum && (val_is(v, OP_INL) || val_is(v, OP_INR))) {
     fprintf(out, "0 %d\n", val_is(v, OP_INR));
     return 0;

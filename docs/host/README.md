@@ -113,6 +113,42 @@ The result `inr r` gives the status 0 and the out form of `r`
 (Q-S9b-u4-1). The status 1 is a list above its bound (1024) or a slot
 word out of range (see `docs/STATUS.md`).
 
+The image form (S9c): a slot entry has an image result when its result
+is `T` or `Sum Unit T`, and `T` is a non-word family with a slot form
+and no out form. The entry writes no out word. At the status 0 it writes the W
+slot words of the result (the image) at byte 64 + 8 * S, after the S
+slot words of its parameters. The image has the layout of a slot
+parameter of the family `T`, thus the host can give an image back as a
+parameter. The IR head is `out 0, image W` (`paramsAtT1`: W = 16393 for
+a `Params`; `replayT1`: W = 8195 for a `Replayed`). The status 1 is a
+list of the result above 1024 elements. The status 2 is `inl unit`. At
+the status 1 or 2 the host must not read the image. `langc --kit eval`
+prints the status, the out words and, at the status 0, the image words.
+
+The step protocol (S9c): the host reads the log one entry at a time
+(Q-S9c-1 (a)). Its state is the current `Params` p and the slashed
+`Handles` (empty at the start). Each entry kind has one step:
+
+- An amend entry (an `Amendment` a and a `Certificate` c): `paramsAtT1`
+  with the flag 1, p, a and c. At the status 0 the image is the new
+  Params `amTo a`, and the host sets p to it. The status 2 tells that the
+  law of p, the law of `amTo a` or `amendCheck p a c` failed. Then the
+  host stops at this entry (Q-S9c-2 (a)).
+- A slash entry: `replayT1` with the Handles and the fields of the
+  entry. The image is a `Replayed`: `rpValid` (`inr unit` is valid),
+  `rpWhy` (the Reason of an invalid verdict) and `rpNext`. The host sets
+  its Handles to `rpNext`. A valid verdict puts the handle of the entry
+  first. p does not change.
+- An admit entry: `admitT1` with p, the Handles and the fields of the
+  entry. The state does not change.
+
+With flag 0, `paramsAtT1` checks the law of p and returns p. The entry
+still validates the slot encoding of a and c, so these slots must be
+well formed. The host can fill both slots with zeroes for this call.
+The model of this loop is `replayHost` and `paramsAtHost` in
+`domain/domain.lang`. `examples/log.lang` proves that on a closed log
+the model gives the verdicts of `replay` and the Params of `paramsAt`.
+
 `Nat` is an unsigned 64-bit integer. `natAdd` gives an `Option Nat`:
 `none` on an overflow past 2^64 - 1. `natSub` stops at 0. The divisor of
 `natDiv` and `natMod` is a `NonZero Nat`. `Flag` is 0 or 1.
@@ -219,7 +255,9 @@ how to replace the sample domain.
 ## Gate
 
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
-`test/review.sh`, `build/fronttool` and `build/pathtool`):
+`test/review.sh`, `build/fronttool` and `build/pathtool`). The table
+shows the lines and the counts at S3. `docs/STATUS.md` (Implemented)
+gives the counts of today and the lines that later stages added:
 
 | Line | What the gate does |
 |---|---|
@@ -266,7 +304,7 @@ module's IR; node and `langc eval` must agree on every result.
   `ir` and `abi` skip it.
 - In an S9b slot entry, `szAdd` lowers to one `i64` add. The add wraps
   for a host `Size` word at or above 2^63. The host must keep each `Size`
-  word below 2^63 (`src/front/lower.c:1447`, Q-S9b-u7-6 (a)).
+  word below 2^63 (`src/front/lower.c:1452`, Q-S9b-u7-6 (a)).
 - `langc eval` stops after 40000000 steps (`EVAL_FUEL`). The Wasm module
   has no step limit, so a large loop count can run on Wasm and stop in
   `eval`. The grid of `test/grid.awk` uses large values only for

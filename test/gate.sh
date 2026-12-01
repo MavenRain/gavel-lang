@@ -244,6 +244,10 @@ ir_refused hop.lang "REFUSE_LOWER: hopDepth: a recursive fold over a block of fa
 ir_refused amsucc.lang "REFUSE_LOWER: succLe: the Wasm host does not lower amSucc on a run-time Amount"
 ir_refused amelim.lang "REFUSE_LOWER: amIsZero: the Wasm host does not lower an elim over a run-time Amount or Size"
 ir_refused memclash.lang "REFUSE_LOWER: memory: the name memory clashes with the memory export of the host form"
+# S9c u1b (O-s1-1 (a)): refverd.lang and refsum.lang each have a slot
+# definition with a result that has no out form and no image form.
+ir_refused refverd.lang "REFUSE_ENTRY_RESULT: refVerdicts: the result type has no out form"
+ir_refused refsum.lang "REFUSE_ENTRY_RESULT: refSum: the result type has no out form"
 echo "ir refusals: $irrefusals checked"
 # Q-S9-39: memnohost.lang has a def named memory but no host-form entry, so
 # the module has no memory export (Q-S9-1) and the lowering accepts it.

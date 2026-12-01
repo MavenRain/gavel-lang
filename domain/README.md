@@ -222,11 +222,37 @@ two equal commitments gives `invalid notAccepted`.
 `Ballots` list with more than 1024 ballots gives `REFUSE_BOUND`. The `Log`
 has no bound.
 
-`examples/log.lang` shows the words with 11 eval rows. A guest program
+`examples/log.lang` shows the words with 13 eval rows. A guest program
 cannot apply `amSucc` to a value that is not a literal (`REFUSE_AMOUNT`),
 so `setup2` and `setupOI` use literal Amounts. The row `setupOI` states the
 liveness item OI-24: with ta above n - f, `authorize` on all n - f honest
 yes ballots gives `inl unit` (no).
+
+S9c adds the result of a replay step and the host form of the log
+(`docs/PLAN.md` Q-S9c-1 (a), Q-S9c-2 (a) and Q-S9c-8 (a)).
+
+| Kind | Names |
+|---|---|
+| Families | `Replayed`, `HostEntry`, `HostLog`, `HostVerdicts` |
+| Host entries | `xeAmend`, `xeSlash`, `xeAdmit` |
+| Host words | `forgetEntry`, `forget`, `vdHost`, `replayHostFrom`, `replayHost`, `paramsAtHostSize`, `paramsAtHost` |
+
+`Replayed` is the result of the T1 entry `replayT1` (`domain/t1.lang`):
+`rpValid` (`inr unit` is valid), `rpWhy` (a `Reason`, with a meaning only
+when `rpValid` is `inl unit`) and `rpNext` (the Handles after the entry).
+A `HostLog` is a log with no `Params` index and no proof field: the host
+reads it one entry at a time. `forget` makes a `HostLog` from a `Log`.
+`replayHost` is the model of the host loop. Its state is the current
+Params and the slashed Handles. An amend entry runs `amendCheck`: a valid
+result moves the Params to `amTo a`, and an invalid result w gives
+`xvStop w` and stops the fold. A valid slash entry adds its handle. An
+admit entry is judged by `admit` with the state. `paramsAtHost` gives the
+Params after h steps; after a stop it gives the Params at the stop.
+`examples/log.lang` proves that `replayHost` on `forget l` gives the
+verdicts of `replay l` through `vdHost` (`hReplayAll`, `hReplaySA`) and
+that `paramsAtHost` agrees with `paramsAt` (`hAt0`, `hAt1`, `hAt5`).
+`hStop` and `hStopAt` show a stop. `docs/host/README.md` (Entries) gives
+the step protocol.
 
 ## The field
 

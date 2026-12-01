@@ -139,21 +139,26 @@ pending). The next slice is S9: the Wasm module with the prelude.
 - S9a: the host form. The lowering makes `Amount` and `Size` words and
   lowers a run-time `elim`, a bounded walk, list parameters and out
   words. `domain/t1.lang` has the entry `outcomeT1`.
-- The gate: 38 examples, 18 parse refusals, 192 check refusals, 10
-  kit-only refusals, 1 time hint, 152 evals, 581 crypto oracle rows with 0
-  mismatches, 4 golden Noir proofs, 1 build, 1 ir lowered, 8 ir refusals,
-  3 ir lowerings, 4 notrap modules, 7 notrap bad rows, 10 spine evals, 48
-  Wasm modules valid, 2747 differential cases with 0 mismatches, 18
-  differential and 5 golden T1 rows with 0 mismatches;
+- The gate (S9c): 38 examples, 18 parse refusals, 193 check refusals, 10
+  kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
+  mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
+  lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
+  rows, 10 spine evals, 51 Wasm modules valid, 4315 differential cases
+  with 0 mismatches, 1568 kernel wasmtime cases with 0 mismatches, 49
+  differential and 12 golden T1 rows with 0 mismatches (8 abi and 7 ir
+  rows), 47 differential and 7 golden slot rows with 0 mismatches (17 abi,
+  6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module
   passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S9c to S22: the rest of the targets T1 to T5, A1 to A7 and the close.
+1. S10 to S22: the rest of the targets T1 to T5, A1 to A7 and the close.
    S9a lowers `outcome` with no crypto (Q-S9-5 (a)). S9b lowers `admitT1`,
    `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` with the
-   crypto prelude as emitted Wasm kernels (Q-S9-4 (a)). S9c comes next.
+   crypto prelude as emitted Wasm kernels (Q-S9-4 (a)). S9c lowers
+   `paramsAtT1` and `replayT1`, the steps of `paramsAt` and `replay`, with
+   the image form (`docs/host/README.md`, Entries). S10 comes next.
 
 ## Known limits
 
@@ -167,7 +172,7 @@ pending). The next slice is S9: the Wasm module with the prelude.
   lowering makes it one `i64` word. `amSucc` on a run-time Amount refuses
   (`REFUSE_LOWER`), because a word wraps at 2^64 and the unary spec does
   not. `langc eval` takes a kit Amount from 0 to 256 (`EVAL_AMOUNT_MAX` at
-  `src/front/check.c:5506`; `docs/PLAN.md` Q-S9-11 and OI-21).
+  `src/front/check.c:5533`; `docs/PLAN.md` Q-S9-11 and OI-21).
 - An open bid list passes the check at any length. The S9a entry
   `outcomeT1` bounds it: a count above 1024 gives the status 1 (OI-22).
 - An S9b slot entry with a list result writes the out list at byte
@@ -180,7 +185,13 @@ pending). The next slice is S9: the Wasm module with the prelude.
   body, so the status 0 means that the input decodes to a typed value.
 - In an S9b slot entry, `szAdd` lowers to one `i64` add. The add wraps
   for a host `Size` word at or above 2^63. The host must keep each `Size`
-  word below 2^63 (`src/front/lower.c:1447`, Q-S9b-u7-6 (a)).
+  word below 2^63 (`src/front/lower.c:1452`, Q-S9b-u7-6 (a)).
+- The value rows of `paramsAtT1` do not test two parts of the entry: the
+  `amendCheck` guard of the flag 1 arm and the deadline order in the law
+  of p. A differential row compares the Wasm module and `langc eval` of
+  the same `domain/t1.lang`, thus a change of that file changes both
+  sides. No golden row covers the two parts. Only the IR head row sees a
+  change of them (S9c u6, the mutants P3 and P7).
 - The kernel signature slot is `DaoOutcome`, not `Outcome` (OI-23).
 - `hsMsg`, `schnorrCheck` and `g16Verify` are sealed: on an open argument
   they do not unfold, so a law cannot look inside them (Q-S8a-9 (a)). The
@@ -211,7 +222,8 @@ pending). The next slice is S9: the Wasm module with the prelude.
 - `Sealed` is the clear denotation of the ciphertext and the shares until
   S13 and S14 (OI-31).
 - A release is outside the Log (OI-35). The Log and `Verdicts` have no
-  bound; only `Ballots` has one (OI-36).
+  bound; only `Ballots` has one. The T1 step entries take no log list,
+  so no T1 entry bounds the log (OI-36).
 - In a guest program, `amSucc` applies only to a literal Amount
   (`REFUSE_AMOUNT`). `examples/log.lang` uses literal Amounts.
 - The static heap bound of an outcome entry grows with the square of the

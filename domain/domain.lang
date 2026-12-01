@@ -1823,6 +1823,62 @@ def slashedFrom : (P : Params) -> (Q : Params) -> Log P Q -> Handles -> Handles 
     (fun (x : Params) (y : Params) (z : Params) (hd : Entry x y) (tl : Log y z) (ih : Handles -> Handles) => fun (sl : Handles) => ih (entrySlashed x y hd sl)) l
 def slashedOf : (P : Params) -> (Q : Params) -> Log P Q -> Handles :=
   fun (P : Params) (Q : Params) (l : Log P Q) => slashedFrom P Q l hlNil
+-- The result of the replay step of a slash entry (S9c, Q-S9c-8 (a)): the
+-- verdict as a flag (inr unit is valid) with a Reason, and the Handles after
+-- the entry. rpWhy has a meaning only when rpValid is inl unit.
+family Replayed := replayed (rpValid : Sum Unit Unit) (rpWhy : Reason) (rpNext : Handles)
+-- The host form of the log (S9c u4, Q-S9c-1 (a)): the entries with no
+-- Params index and no proof field. gaveld keeps the current Params and the
+-- slashed Handles, and it reads one entry at a time. An amend entry holds
+-- the amendment and its certificate.
+family HostEntry := xeAmend (xeAm : Amendment) (xeCert : Certificate)
+  | xeSlash (xsRoot : Root) (xsHandle : Handle) (xsC : Commitment) (xsE : EligibilityProof) (xsD : Commitment) (xsF : EligibilityProof)
+  | xeAdmit (xdRoot : Root) (xdBid : SealedBid) (xdHeight : Height) (xdCert : Certificate)
+family HostLog := xlNil | xlCons (xlHead : HostEntry) (xlTail : HostLog)
+-- The result of the host fold: the verdict of each entry, then xvEnd. An
+-- amend entry that amendCheck does not accept gives xvStop w (w is the
+-- Reason) and the fold stops (status 2 in the T1 step, Q-S9c-2 (a)).
+family HostVerdicts := xvEnd | xvStop (xvWhy : Reason) | xvCons (xvHead : Verdict) (xvTail : HostVerdicts)
+-- forget drops the Params index and the proof field eaOk.
+def forgetEntry : (a : Params) -> (b : Params) -> Entry a b -> HostEntry :=
+  fun (a : Params) (b : Params) (e : Entry a b) => elim (fun (x : Params) (y : Params) (k : Entry x y) => HostEntry)
+    (fun (f : Params) (t : Params) (g : Size) (bs : Ballots) (cs : Certificate) (ok : Path Verdict (amendCheck f (amendment g t bs) cs) valid) => xeAmend (amendment g t bs) cs)
+    (fun (p : Params) (r : Root) (h : Handle) (c : Commitment) (e1 : EligibilityProof) (d : Commitment) (f1 : EligibilityProof) => xeSlash r h c e1 d f1)
+    (fun (p : Params) (r : Root) (b : SealedBid) (h : Height) (cs : Certificate) => xeAdmit r b h cs) e
+def forget : (P : Params) -> (Q : Params) -> Log P Q -> HostLog :=
+  fun (P : Params) (Q : Params) (l : Log P Q) => elim (fun (p : Params) (q : Params) (k : Log p q) => HostLog)
+    (fun (n : Params) => xlNil)
+    (fun (x : Params) (y : Params) (z : Params) (hd : Entry x y) (tl : Log y z) (ih : HostLog) => xlCons (forgetEntry x y hd) ih) l
+def vdHost : Verdicts -> HostVerdicts :=
+  fun (vs : Verdicts) => elim (fun (k : Verdicts) => HostVerdicts) xvEnd (fun (v : Verdict) (r : Verdicts) (ih : HostVerdicts) => xvCons v ih) vs
+-- The host fold of the verdicts (the model of the gaveld loop, S10). The
+-- state is the current Params p and the slashed Handles sl. An amend entry
+-- runs amendCheck p, and a valid result moves p to amTo. A valid slash adds
+-- its handle. admit reads p and sl.
+def replayHostFrom : HostLog -> Params -> Handles -> HostVerdicts :=
+  fun (l : HostLog) => elim (fun (k : HostLog) => Params -> Handles -> HostVerdicts)
+    (fun (p : Params) (sl : Handles) => xvEnd)
+    (fun (e : HostEntry) (tl : HostLog) (ih : Params -> Handles -> HostVerdicts) => fun (p : Params) (sl : Handles) =>
+      elim (fun (k : HostEntry) => HostVerdicts)
+        (fun (a : Amendment) (cs : Certificate) => elim (fun (v : Verdict) => HostVerdicts) (xvCons valid (ih (amTo a) sl)) (fun (w : Reason) => xvStop w) (amendCheck p a cs))
+        (fun (r : Root) (h : Handle) (c : Commitment) (e1 : EligibilityProof) (d : Commitment) (f1 : EligibilityProof) => elim (fun (v : Verdict) => HostVerdicts) (xvCons valid (ih p (hlCons h sl))) (fun (w : Reason) => xvCons (invalid w) (ih p sl)) (slash r h c e1 d f1))
+        (fun (r : Root) (b : SealedBid) (h : Height) (cs : Certificate) => xvCons (admit p sl r b h cs) (ih p sl)) e) l
+def replayHost : Params -> HostLog -> HostVerdicts :=
+  fun (p : Params) (l : HostLog) => replayHostFrom l p hlNil
+-- The Params after h steps of the host fold. After a stop, each later
+-- height gives the Params at the stop. After the end, the last Params.
+def paramsAtHostSize : HostLog -> Params -> Size -> Params :=
+  fun (l : HostLog) => elim (fun (k : HostLog) => Params -> Size -> Params)
+    (fun (p : Params) (h : Size) => p)
+    (fun (e : HostEntry) (tl : HostLog) (ih : Params -> Size -> Params) => fun (p : Params) (h : Size) =>
+      elim (fun (s : Sum Unit Unit) => Params)
+        (fun (u : Unit) => elim (fun (k : HostEntry) => Params)
+          (fun (a : Amendment) (cs : Certificate) => elim (fun (v : Verdict) => Params) (ih (amTo a) (szDec h)) (fun (w : Reason) => p) (amendCheck p a cs))
+          (fun (r : Root) (hh : Handle) (c : Commitment) (e1 : EligibilityProof) (d : Commitment) (f1 : EligibilityProof) => ih p (szDec h))
+          (fun (r : Root) (b : SealedBid) (hh : Height) (cs : Certificate) => ih p (szDec h)) e)
+        (fun (u : Unit) => p) (szIsZ h)) l
+def paramsAtHost : Params -> HostLog -> Height -> Params :=
+  fun (p : Params) (l : HostLog) (h : Height) => paramsAtHostSize l p (htOf h)
 -- P3 on the log (Q-S7-4 (a)): a slash entry with two equal commitments is
 -- never valid.
 def p3Replay : (P : Params) -> (r : Root) -> (h : Handle) -> (c : Commitment) -> (e : EligibilityProof) -> (f : EligibilityProof) -> Path Verdicts (replay P P (lgCons P P P (enSlash P r h c e c f) (lgNil P))) (vdCons (invalid notAccepted) vdNil) :=

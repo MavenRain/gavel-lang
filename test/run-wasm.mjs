@@ -18,9 +18,14 @@ const call = ([entry, ...words]) => {
   try {
     // S9a: a last word `out:N` is not an argument. The entry is in the host
     // form: at the status 0, the N out words of the memory follow the status.
-    const last = words.at(-1) ?? "";
+    // S9c u1a (Q-S9c-10 (a)): a word `mem:B:N` is not an argument. At the
+    // status 0, the N u64 words at the byte B of the memory follow the out
+    // words. `out:N` is the last word that is not a `mem:` word.
+    const mems = words.filter((x) => /^mem:\d+:\d+$/.test(x));
+    const plain = words.filter((x) => !/^mem:\d+:\d+$/.test(x));
+    const last = plain.at(-1) ?? "";
     const host = /^out:\d+$/.test(last);
-    const rest = host ? words.slice(0, -1) : words;
+    const rest = host ? plain.slice(0, -1) : plain;
     // S9b u7b (Q-S9b-u7-3 (b), D-u6-1): a slot call (a row with an `at:`
     // word) starts on a zero memory. The module has no data section
     // (wasm.c), thus a zero memory is the memory of a new instance, and
@@ -36,7 +41,11 @@ const call = ([entry, ...words]) => {
     const argv = rest.filter((x) => !x.startsWith("at:"));
     const status = BigInt.asUintN(64, fn(...argv.map((w) => BigInt(w.replace(/w$/, "")))));
     const outs = host && status === 0n ? [...new BigUint64Array(instance.exports.memory.buffer, 0, Number(last.slice(4)))] : [];
-    return [status, ...outs].join(" ");
+    const span = (w) => w.split(":").slice(1).map(Number);
+    const image = status === 0n
+      ? mems.flatMap((w) => [...new BigUint64Array(instance.exports.memory.buffer, ...span(w))])
+      : [];
+    return [status, ...outs, ...image].join(" ");
   } catch (e) {
     if (e instanceof WebAssembly.RuntimeError) return "trap";
     throw e;
