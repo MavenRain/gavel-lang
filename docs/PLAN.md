@@ -18,7 +18,15 @@ questions. "design sec N" is section N of `design/DESIGN.md`. Section 14
 lists the questions for the USER. A reading that is not ruled stays a
 recommendation.
 
-Status: S9c DONE (commit pending), S10 NEXT. S9c makes `paramsAt` and
+Status: S10 DONE (commit pending), S11 NEXT. S10 builds the own C99 Wasm
+engine (`host/engine.c`, `host/wasmread.c`, ported from ratify-lang
+08cfe5d with the 4 i64 ops and 8 MiB / 16384-page bounds), the driver
+`build/enginetool`, and `build/gaveld` in replay mode (`host/gaveld.c`,
+hex text records of sparse `B:H,...` groups across 6 kinds). It adds the
+demo D1 to D8 in `test/demo/` (2 bidders using the 2 golden Noir proofs,
+no C generator) and 4 engine refusal, 8 engine, 15 `gaveld` and 8 demo
+rows in `test/gate.sh` (Q-S10-1 to Q-S10-23).
+S9c DONE: S9c makes `paramsAt` and
 `replay` (the Log) T1 entries in the step entry form: one T1 call for
 each log entry, and the host keeps the state between calls. The
 wrappers in `domain/t1.lang` are `paramsAtT1` (the Params step) and
@@ -274,6 +282,29 @@ the crypto prelude in Wasm).
 | 2026-11-30 | Q-S9c-13 "(a)": one new slot row writes words that are not 0 into the unused image cells. (USER, S9c s8) |
 | 2026-11-30 | Q-S9c-14: that row is a G row (node against a fixed WANT, no eval call, no harness change). (USER, S9c s8) |
 | 2026-12-01 | Q-S9c-16 (a) (default, OPEN with the USER): no new rows for the 6 kit mutants (P3, P5, P6, P7, R3, R4) that die only by the IR head row. (default, S9c s17) |
+| 2026-12-01 | Q-S10-1 "(a) Accept as base": S10 starts on 36b1bd6 (tree 4af3fed4). The flag-0 note is a `gaveld` rule: fill the `a` and `c` slots well formed. (USER, S10 s1) |
+| 2026-12-01 | Q-S10-2 "(a) Copy ratify engine": `host/engine.c`, `host/engine.h`, `host/wasmread.c` and `host/wasmread.h` copy ratify-lang 08cfe5d `host/` (ratify Q-S10-3 (a)), plus the gavel delta: `I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`, the slot region, and the T1 module and memory bounds. (USER, S10 s1) |
+| 2026-12-01 | Q-S10-3 "(a) Hex text records": one text file per case and one line per record (`KIND`, then hex fields). `gaveld` prints one verdict line per entry. A parse failure gives `- invalid malformed` before any module call. (USER, S10 s1) |
+| 2026-12-01 | Q-S10-4 "(a) Three units, one commit": U1 the engine (`host/`, `test/enginetool.c`, load refusals, engine against node rows); U2 `gaveld` replay mode (fold, image copy, verdict lines); U3 the demo D1 to D8, the docs and the close. Each unit has its own serial gate; one USER commit at the close. (USER, S10 s1) |
+| 2026-12-01 | Q-S10-5 "(a) 1 row per entry (Recommended)": the U1 engine rows are 8 rows, one for each of the 8 T1 entries. The rest of the gate CPU budget goes to the `gaveld` and demo rows. (USER, S10 s3) |
+| 2026-12-01 | Q-S10-6 "(a) Compact slot words (Recommended)": one line per log entry with kinds `params` (first line: the start `p`), `amend`, `slash` and `admit`. Q-S10-13 (a) replaces dense padding with sparse `B:H,...` groups at absolute bases; Q-S10-18 (a) adds standalone `release` and `outcome`. (USER, S10 s3) |
+| 2026-12-01 | Q-S10-7 "(a) cryptotool demo, 2 bidders (Recommended)": 2 bidders (A and B) using the 2 golden Noir proofs, with no new Noir run. Q-S10-19 (a) replaces the C `cryptotool demo DIR` generator with the probe plus `demo.py` method (and D7 needs no new certificate, OI-46). (USER, S10 s3) |
+| 2026-12-01 | Q-S10-8 "(a) N KIND VERDICT (Recommended)": one line per entry: 1-based index, kind, then `valid`, `invalid REASON`, `stop` (amend status 2; `gaveld` stops after it) or `refused` (status 1, or status 2 on admit and release). A bad case file gives `- invalid malformed`, exit 0, with no module call. (USER, S10 s3) |
+| 2026-12-01 | Q-S10-9 "(a) CC -O2": build `build/enginetool` and `build/gaveld` with `$(CC) -std=c99 -O2 -Wall -Werror` so the interpreter runs fit the gate CPU budget (`tcc` is too slow on `replayT1`). (USER, S10 s4) |
+| 2026-12-01 | Q-S10-10 "(a) slashT1 G row": add the golden T1 row `G|slashT1 out:2|0 1 5` (zero slots) to `test/ir/t1-rows.txt` as the `slashT1` engine row. (USER, S10 s4) |
+| 2026-12-01 | Q-S10-11 "(a) Keep import code": keep `load_imports` and `call_host` in `host/engine.c`, pass a `NULL` binding, and test `unbound import` in the engine refusal rows. (USER, S10 s4) |
+| 2026-12-01 | Q-S10-12 "(a) replayT1 row 50": the `replayT1` engine row is row 50 of `test/ir/t1-rows.txt` (the first D row). (USER, S10 s4) |
+| 2026-12-01 | Q-S10-13 "(a) Sparse groups": case lines carry sparse `B:H,...` groups at absolute byte bases inside the field span of the kind (and relative to the Params image for `params`), replacing the dense padding text of Q-S10-6 (a). (USER, S10 s6) |
+| 2026-12-01 | Q-S10-14 "(a) Image probe": derive the `gaveld` closed-log case words from `examples/log.lang` by `langc --kit eval` of image entries, checked against a control row. (USER, S10 s6) |
+| 2026-12-01 | Q-S10-15 "(a) Refused continues": status 1 on any step, and status 2 on `admit` (and `release`, Q-S10-18 (a)), prints `N KIND refused` and the fold goes on without changing state. (USER, S10 s6) |
+| 2026-12-01 | Q-S10-16 "(a) No start check": `gaveld` does not run a `paramsAtT1` flag-0 check on the start `params` record before the fold. (USER, S10 s6) |
+| 2026-12-01 | Q-S10-17 "(a) Trimmed probe file": remove the `Path` proof defs from the scratch probe copy of `examples/log.lang` so `langc --kit eval` of the image entries stays under `EVAL_FUEL`. (USER, S10 s7) |
+| 2026-12-02 | Q-S10-18 "(a) Standalone release and outcome": add two standalone `gaveld` record kinds, `release` (`releaseT1`, status 0 `valid`, status 2 `refused`) and `outcome` (`outcomeT1`, 2 decimal call args `FLAG RESERVE`, prints `N outcome W0 W1 W2`), that change no state. (USER, S10 s11) |
+| 2026-12-02 | Q-S10-19 "(a) No C generator": build `test/demo/D1.txt` to `D8.txt` and their `.want` files with the u4 probe method plus `demo.py`, with no C `cryptotool demo DIR` mode (superseding the generator part of Q-S10-7 (a)). (USER, S10 s11) |
+| 2026-12-02 | Q-S10-20 "(a) D3 bidA with proofB": D3 (bad eligibility proof) uses `bidA` with `proofB`, giving `1 admit invalid badProof`. (USER, S10 s11) |
+| 2026-12-02 | Q-S10-21 "(a) Main loop build": run the u5 demo build in the main loop by hand. (USER, S10 s11) |
+| 2026-12-02 | Q-S10-22 "(a) D5 splice": D5 (early release) splices `imOpA` words 1 to 16394 (`auc` and `Params`) with the plain `certE` image (40961 words, keys 2 to 4 at height 1) because the guest type refuses an early `Opening`; the `gaveld` hand run sets the want (`1 release refused`). (USER, S10 s12) |
+| 2026-12-02 | Q-S10-23 "(a) Document only (Recommended)": keep `E5`, `G3` and `G6` as documented u6 mutant survivors in the u7 docs, with no new test cases and no gate count change (same as Q-S9c-16 (a)). (USER, S10 s16) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -595,8 +626,11 @@ eligibility witness; the canonical coordinate check.
   4.2 (Q-S0-13 (b), Q-S1-3 (b), Q-S1-4 (b)). `gaveld` has no crypto code
   and no crypto import. In member mode the module also runs the WRK
   rounds of one member (Q-S1-2 (b)). The Wasm engine of `gaveld` is its
-  own C99 interpreter (Q-S0-15 (a)). Differential rows under node and
-  wasmtime.
+  own C99 interpreter (Q-S0-15 (a)), built in S10 at `host/engine.c` and
+  `host/wasmread.c` (ported from ratify-lang 08cfe5d with the 4 i64 ops,
+  8 MiB module bound and 16384-page memory bound). Differential rows run
+  under node and wasmtime, plus 4 engine load refusal rows and 8 engine
+  vs node rows via `build/enginetool` (one row per T1 entry, Q-S10-5 (a)).
 - T2: the eligibility relation of Alg 2 (statement (root_s, hu, cm);
   witnesses rho_u, A_u, the Merkle path, tx) and the auction-outcome proof
   (Q-S0-9 (a)) and the TFHE share relation (Q-S1-8 (a)), in Noir
@@ -619,9 +653,13 @@ design sec 7. `langc`, `langc mcp`, `langc serve` and `gaveld` are
 different programs. Do not merge them. `langc mcp` and `langc serve` give
 the same tools: `check`, `fmt`, `explain`, `list-base`, `show-law`.
 
-`gaveld` has two modes. Replay mode reads a log, the bids and the
-certificates and prints the verdicts. It holds no secret. Member mode
-(Q-S1-2 (b)) runs the WRK rounds of one member. It opens TCP links to the
+`gaveld` has two modes. Replay mode is built in S10 (`host/gaveld.c`,
+compiled with `$(CC) -O2`, Q-S10-9 (a)): it reads a hex text case file
+of sparse `B:H,...` groups (`params`, `amend`, `slash`, `admit`,
+`release` and `outcome`), runs the T1 module on `host/engine.c` and
+prints one verdict line per entry. It holds no secret. Member mode
+(Q-S1-2 (b)) is not built yet (planned for S14c): it runs the WRK
+rounds of one member. It opens TCP links to the
 other members, with TLS by a proxy (Q-S1-9 (b), M2). It reads 32 bytes
 from the OS (getentropy) for each run as the module seed (Q-S1-10 (a),
 M3). The seed and the member state stay in memory for the run only.
@@ -640,12 +678,20 @@ responses, settled payments); nothing leaves the host (Q-S0-22).
 
 ### 8.5 The demo
 
-A committee of 4 members, t = 3, f = 1 (G1 margin 2, G2 margin 0, G3
-margin 1). One second-price auction with a reserve and four bidders.
-`gaveld` gives a verdict for each of D1 to D8: an admitted bid, a late bid,
-a bad eligibility proof, a double bid that gives a slash entry, a release
-before the deadline, the outcome, an amendment that changes the auction
-rule to first price, and bytes that do not parse (`malformed`).
+A committee of 4 members, t = 3, f = 1, ta = 3 (G1 margin 2, G2 margin 0,
+G3 margin 1). Built in S10 (`test/demo/D1.txt` to `D8.txt` and `.want`)
+with one second-price auction, reserve 1, and two bidders (A and B, using
+the 2 golden Noir proofs, no new Noir run, Q-S10-7 (a)), generated from
+the probe image evals with no C generator (Q-S10-19 (a)). `gaveld` wants
+`params` as record 1 (S10 F1), so D5 and D6 start with `params` before
+`release`. The 8 rows are: D1 admitted bid (`1 admit valid`), D2 late bid
+at height 2 (`1 admit invalid late`), D3 bad proof with `bidA` and
+`proofB` (`1 admit invalid badProof`, Q-S10-20 (a)), D4 double bid slash
+(`1 slash valid`), D5 early release spliced with `certE` at height 1
+(`1 release refused`, Q-S10-22 (a)), D6 release and outcome on bids 2 and
+3 (`1 release valid`, `2 outcome 1 1 2`), D7 amendment to first price
+(`1 amend valid`; no new certificate needed, OI-46), and D8 D1 with kind
+`admit` changed to `bid` (`- invalid malformed`).
 
 ## 9. Agent adoption
 
@@ -735,8 +781,8 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S8c | The crypto prelude part 3: ChaCha20 and the seed input (Q-S1-10 (a)), the MPC output check. Built (Q-S8c-2 to Q-S8c-5): ChaCha20 of RFC 8439 as guest defs over `Word` (`CcSt`, `ccQr`, `ccDbl`, `ccRounds`, `ccBlock`, `ccBlockOf`; no C builtin); the family `Seed` (`seed8`, 8 Words) and `sdExpand` (key = the seed, counter = the block index, nonce = (stream tag, 0, 0)); `ccGate` keeps a block stuck at check time while the first seed word is open; the C ChaCha20 oracle in `test/cryptotool.c` with the RFC 8439 known answers of the sections 2.1.1, 2.3.2 and 2.4.2, and 34 rows in `test/crypto/chacha.lang`; `outcomeAtt`, the n-of-n attestation check of the MPC output (each member signs the outcome message hsMsg (3, auction tag, hsMsg (4, winner handle, price)); it rejects noncanonical winner handles and is the sixth `Amount` reader); the fixture OuA and 10 rows in `test/crypto/att.lang`. The checker, the lowering and the Wasm entry do not change. Gate: 581 oracle rows with 0 mismatches; the other counts are the S8b counts. Mutants: 7 of 8 KILLED (M1 `ccRn10` with 9 steps, M2 a rotate of `ccQr`, M3 the argument order of `sdExpand`, M5 a rotate of the C oracle, A1 `mbLen` to `cmT`, A2 the price out of the message, A3 the tag 3 to 1); no gate row sees M4 (`ccGate` with `wEq w w`, OI-43). New open items: OI-40 to OI-45. | DONE |
 | S9a | T1 part 1a (Q-S9-5 (a)): the kernel lowering to Wasm with `outcome` as the first entry, no crypto. Built (Q-S9-1 to Q-S9-3, Q-S9-6 to Q-S9-8, Q-S9-39): the run-time `elim`, the bounded walk, the input ABI (the exported memory and the host region), `Amount` and `Size` as one `i64` word (`amSucc` on a run-time Amount gives `REFUSE_LOWER`), the status (1 = a list count above 1024) and the out words, the kit wrapper `outcomeT1` in `domain/t1.lang`, the refusal of an entry named `memory` in a module with a host-form entry, a list argument form in `langc eval`, and the host form in `test/run-wasm.mjs`. Gate: 48 Wasm modules valid, 2747 differential cases, 18 differential and 5 golden T1 rows, all with 0 mismatches; 8 ir refusals. Mutants: 15 of 17 KILLED (M1 to M10, M10b, M12, M13, M15, M16); M11 (the walk stop) and M14 (the `VAL_PI` item) are accepted survivors. | DONE |
 | S9b | T1 part 1b: admit, slash, release, authorize and amendCheck as T1 entries (the crypto prelude in Wasm). Built (Q-S9-4 (a), Q-S9-9 (b), Q-S9-10 (a), Q-S9-11 (b), Q-S9b-u2-1 to Q-S9b-u6-5): the C builtins `keccakFC` and `poseidonPermC`; emitted Wasm kernels for `feMulC`, `keccakFC`, `poseidonPermC`, `ptMulC` and `pairCheckC`, with a fixed scratch area (4096 bytes, 65536 bytes in a module with the pairing kernel); the eval Amount limit 256 (eval skips an `ih` that the step does not use); the fixed-slot entry form with the status 1 (a bound or tag guard) and the status 2 (a law fails, `Sum Unit R`); the T1 wrappers `admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` in `domain/t1.lang`; a closed `Certificate` with more than 1024 entries gives `REFUSE_BOUND` (Q-S9b-u4a-3); a slot entry with a list result writes the count word at byte 64 + 8 * S of the host region (S = the slot words before the out-list slot), then the elements, and the host reads the list only on the status 0 (on the walk status 1 the element words are partly written); an enum or `Sum Unit Unit` slot word at or above its constructor count gives the status 1, tested before the body. Gate GREEN (the CPU of record is 941.6 s, USER s42). Mutants: 40 KILLED, 3 recorded survivors (AM2, DEC8IDX, D4SUM). | DONE |
-| S9c | T1 part 1c: paramsAt and replay (the Log). Built (Q-S9c-1 to Q-S9c-14, O-s1-1 (a)): the step entry form (one T1 call for each log entry; the host keeps the current Params and the slashed Handles between calls), `paramsAtT1` (the Params at height h + 1 from the Params at h and entry h; an amend entry runs `amendCheck`, status 2 on a failure) and `replayT1` (the slash step: the Verdict and the next Handles) in `domain/t1.lang`. The kernel writes a slot result as an image in the layout of its slot parameter (`paramsAtT1`: 16393 words at byte 794864; `replayT1`: 8195 words); `test/run-wasm.mjs` reads it with the call word `mem:B:N`. A program def with a slot parameter and a Sum or non-word family result is a named refusal in the kit modes abi, ir and build (O-s1-1 (a), Q-S9c-12 (a)). The kernel has no log bound (Q-S9c-5 (a), OI-36). Gate GREEN: 51 Wasm modules, 4315 differential cases, 49 differential and 12 golden T1 rows, 47 differential and 7 golden slot rows, all with 0 mismatches (the CPU of record is 736.4 s at load 8 to 42, s20). Mutants (the u6 kit record): 11 of 11 KILLED (P1 to P7, R1 to R4); 6 of them (P3, P5, P6, P7, R3, R4) die only by the IR head row (Q-S9c-16, default (a)). | DONE (commit pending) |
-| S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. | |
+| S9c | T1 part 1c: paramsAt and replay (the Log). Built (Q-S9c-1 to Q-S9c-14, O-s1-1 (a)): the step entry form (one T1 call for each log entry; the host keeps the current Params and the slashed Handles between calls), `paramsAtT1` (the Params at height h + 1 from the Params at h and entry h; an amend entry runs `amendCheck`, status 2 on a failure) and `replayT1` (the slash step: the Verdict and the next Handles) in `domain/t1.lang`. The kernel writes a slot result as an image in the layout of its slot parameter (`paramsAtT1`: 16393 words at byte 794864; `replayT1`: 8195 words); `test/run-wasm.mjs` reads it with the call word `mem:B:N`. A program def with a slot parameter and a Sum or non-word family result is a named refusal in the kit modes abi, ir and build (O-s1-1 (a), Q-S9c-12 (a)). The kernel has no log bound (Q-S9c-5 (a), OI-36). Gate GREEN: 51 Wasm modules, 4315 differential cases, 49 differential and 12 golden T1 rows, 47 differential and 7 golden slot rows, all with 0 mismatches (the CPU of record is 736.4 s at load 8 to 42, s20). Mutants (the u6 kit record): 11 of 11 KILLED (P1 to P7, R1 to R4); 6 of them (P3, P5, P6, P7, R3, R4) die only by the IR head row (Q-S9c-16, default (a)). | DONE |
+| S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. Built (Q-S10-1 to Q-S10-23): own C99 Wasm engine (`host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`) ported from ratify-lang 08cfe5d with the 4 i64 ops (`I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`), 8 MiB module bound and 16384-page (1 GiB) memory bound; `test/enginetool.c` and `build/enginetool` (`$(CC) -O2`, Q-S10-9 (a)); `host/gaveld.c` and `build/gaveld` in replay mode (sparse `B:H,...` groups at absolute bases, 6 kinds `params`, `amend`, `slash`, `admit`, `release` and `outcome`, full memory clear before each call, `ENTRY_MAX` 4096, `LINE_CAP` 2 MiB); `test/engine/`, `test/gaveld/` (4 closed-log and 11 malformed rows), `test/demo/D1` to `D8` (2 bidders, probe plus `demo.py`, Q-S10-19 (a)), and the `slashT1` golden row in `test/ir/t1-rows.txt` (Q-S10-10 (a)). Gate GREEN: 51 Wasm modules, 4315 differential cases, 1568 kernel wasmtime cases, 49 differential and 13 golden T1 rows (8 abi, 7 ir), 4 engine load refusals, 8 engine rows, 15 gaveld rows, 8 demo rows, 47 differential and 7 golden slot rows (17 abi, 6 ir, 2 locals), all with 0 mismatches (the CPU of record is 1045.0 s at load 10 to 12, s17). Mutants (u6): 23 of 26 KILLED, 3 SURVIVED, 0 INVALID (Engine 6/7, gaveld core 11/13, U3/demo 6/6); documented survivors `E5` (`load_word` byte 7), `G3` (`parse_group` upper span tail) and `G6` (`step_amend` `p_img` update) per Q-S10-23 (a). New open item: OI-46. | DONE (commit pending) |
 | S11 | T5: the JSON report, `docs/REPORT-JSON.md`. | |
 | S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)). | |
 | S13 | T3: the FHE compare circuit, the depth bound (F1), the share checks (Q-S1-4 (b), OI-16). | |
@@ -899,8 +945,8 @@ Design notes from S7:
 - OI-36 The indexed `Log` has no bound: a closed `Log` value of any length
   passes the check. `Verdicts` has no bound too. Only `Ballots` has one
   (Q-S7-10 (a)). The T1 step entries of S9c take no log list, so no T1
-  entry bounds the log; the host fold in `gaveld` (S10) reads the log
-  (Q-S9c-1 (a), Q-S9c-5 (a)).
+  entry bounds the log; the host fold in `gaveld` (built in S10, up to
+  4096 records per case file) reads the log (Q-S9c-1 (a), Q-S9c-5 (a)).
 - OI-37 AucID is a private witness of the eligibility circuit (Q-S8b-13
   (c)); the statement is the root, the handle and the commitment. Thus a
   deposit can get a second handle with a second AucID, and the P3 slash
@@ -938,6 +984,12 @@ Design notes from S7:
   `test/crypto/crypto.lang`, so the outcome rows are in
   `test/crypto/att.lang`. A helper def with a binder did not remove the
   cost.
+- OI-46 `amendMsg a` is `hash (hsMsg 2 (amTag a) 0)`
+  (`domain/domain.lang:1752`). It does not read `amTo a` (the new
+  `Params`) or the ballots, so one certificate and 4 yes ballots for
+  tag 0 authorize any `Params` change with tag 0 (S10 U3 O1). A later
+  slice should bind a hash of `amTo a` in `amendMsg`, which changes the
+  guest, the AmA fixtures, `examples/log.lang` and the T1 rows.
 
 ## 14. Questions for the USER (S0)
 

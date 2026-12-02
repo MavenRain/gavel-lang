@@ -343,6 +343,31 @@ while read -r name msg; do
     { echo "FAIL notrap bad $name: want exit 1 and $msg, got exit $status: $got"; fail=$((fail + 1)); }
 done <test/notrap/bad/expect.txt
 echo "notrap bad rows: $notrapbad checked"
+# The engine load refusals (S10 U1, the form of the ratify-lang S10 U1
+# rows): each line below is `NAME MESSAGE`. wat2wasm makes
+# $tmp/engine-NAME.wasm from test/engine/NAME.wat; the gate makes the big
+# row (8 MiB + 1 zero bytes) and the badid row (section id 14, size 0).
+# build/enginetool must exit 1 and print the one line
+# `enginetool: load: MESSAGE`.
+head -c 8388609 /dev/zero >"$tmp/engine-big.wasm"
+printf '\000asm\001\000\000\000\016\000' >"$tmp/engine-badid.wasm"
+enginerefusals=0
+while read -r name msg; do
+  enginerefusals=$((enginerefusals + 1))
+  status=0
+  case "$name" in
+    big|badid) got=$(build/enginetool "$tmp/engine-$name.wasm" - </dev/null 2>&1) || status=$? ;;
+    *) got=$(wat2wasm "test/engine/$name.wat" -o "$tmp/engine-$name.wasm" 2>&1 && build/enginetool "$tmp/engine-$name.wasm" - </dev/null 2>&1) || status=$? ;;
+  esac
+  [ "$status" -eq 1 ] && [ "$got" = "enginetool: load: $msg" ] ||
+    { echo "FAIL engine refusal $name: want exit 1 and $msg, got exit $status: $got"; fail=$((fail + 1)); }
+done <<'EOF'
+big module too large
+badid section id
+pages memory too large
+unbound unbound import
+EOF
+echo "engine refusals: $enginerefusals checked"
 # The kit evals of test/ir/spine.lang at 4. Each line is `NAME VALUE`.
 spineevals=0
 while read -r name want; do
@@ -492,6 +517,9 @@ t1g=0
 t1e=0
 t1i=0
 t1bad=0
+t1eng=0
+t1engbad=0
+t1seen=" "
 if ! build/langc --kit build domain/t1.lang -o "$tmp/t1r.wasm" 2>"$tmp/w.err"; then
   echo "FAIL t1 build: $(head -n 1 "$tmp/w.err")"
   fail=$((fail + 1))
@@ -503,6 +531,8 @@ else
   : >"$tmp/t1bad.txt"
   : >"$tmp/t1acalls.txt"
   : >"$tmp/t1awant.txt"
+  : >"$tmp/t1eng.txt"
+  : >"$tmp/t1aeng.txt"
   while IFS='|' read -r kind call want; do
     case "$kind" in
       D)
@@ -511,6 +541,10 @@ else
         args=$(echo "${call% out:*}" | awk '{ gsub(/at:[0-9]+:/, ""); gsub(/,/, " "); print }')
         want=$(build/langc --kit eval domain/t1.lang $args 2>/dev/null </dev/null) || status=$?
         [ "$status" -eq 0 ] || want="eval-exit-$status"
+        t1en=${call%% *}
+        t1ef=t1eng
+        [ "$t1en" = admitT1 ] && t1ef=t1aeng
+        case "$t1seen" in *" $t1en "*) ;; *) t1seen="$t1seen$t1en "; echo "$call|$want" >>"$tmp/$t1ef.txt" ;; esac
         case "$call" in
           "admitT1 "*) echo "$call" >>"$tmp/t1acalls.txt"; echo "$want" >>"$tmp/t1awant.txt" ;;
           *) echo "$call" >>"$tmp/t1calls.txt"; echo "$want" >>"$tmp/t1want.txt" ;;
@@ -520,6 +554,7 @@ else
         t1g=$((t1g + 1))
         echo "$call" >>"$tmp/t1calls.txt"
         echo "$want" >>"$tmp/t1want.txt"
+        case "$call" in "slashT1 "*) echo "$call|$want" >>"$tmp/t1eng.txt" ;; esac
         ;;
       E)
         t1e=$((t1e + 1))
@@ -556,10 +591,53 @@ else
       [ "$traps" -eq 0 ] || { echo "FAIL t1 admitT1 trap: $traps trap lines (R0)"; fail=$((fail + 1)); }
     fi
   fi
+  # The engine rows (S10 U1, Q-S10-5 (a)): build/enginetool runs the first
+  # D row of each entry and the slashT1 G row on the module of node, and
+  # must print the row want.
+  cut -d '|' -f 1 "$tmp/t1eng.txt" | build/enginetool "$tmp/t1r.wasm" - >"$tmp/t1enggot.txt" 2>"$tmp/w.err" || echo "engine-exit" >>"$tmp/t1enggot.txt"
+  cut -d '|' -f 1 "$tmp/t1aeng.txt" | build/enginetool "$tmp/t1a.wasm" - >>"$tmp/t1enggot.txt" 2>>"$tmp/w.err" || echo "engine-exit" >>"$tmp/t1enggot.txt"
+  cat "$tmp/t1eng.txt" "$tmp/t1aeng.txt" | cut -d '|' -f 2 >"$tmp/t1engwant.txt"
+  t1eng=$(rg -c '.' "$tmp/t1engwant.txt" || echo 0)
+  t1engbad=$(paste -d '|' "$tmp/t1engwant.txt" "$tmp/t1enggot.txt" | awk -F '|' '$1 != $2' | rg -c '.' || echo 0)
+  [ "$t1engbad" -eq 0 ] || { echo "FAIL engine rows: $t1engbad mismatches, first $(paste -d '|' "$tmp/t1engwant.txt" "$tmp/t1enggot.txt" | awk -F '|' '$1 != $2' | head -n 1 | cut -c 1-160)"; fail=$((fail + 1)); }
+  [ "$t1eng" -eq 8 ] || { echo "FAIL engine rows: $t1eng rows, want 8"; fail=$((fail + 1)); }
   t1bad=$(rg -c '.' "$tmp/t1bad.txt" || echo 0)
   [ "$t1bad" -eq 0 ] || { echo "FAIL t1 rows: $t1bad mismatches, first $(head -n 1 "$tmp/t1bad.txt" | cut -c 1-160)"; fail=$((fail + 1)); }
 fi
 echo "t1 rows: $t1d diff, $t1g golden, $t1e abi, $t1i ir, $t1bad mismatches"
+echo "engine rows: $t1eng checked, $t1engbad mismatches"
+# The gaveld rows (S10 U2, Q-S10-8 (a)): each test/gaveld/NAME.txt is one
+# case file; build/gaveld on the t1r module must exit 0 and print exactly
+# test/gaveld/NAME.want.
+gaveldrows=0
+gaveldbad=0
+for c in test/gaveld/*.txt; do
+  name=${c##*/}
+  name=${name%.txt}
+  gaveldrows=$((gaveldrows + 1))
+  status=0
+  build/gaveld "$tmp/t1r.wasm" "$c" >"$tmp/gaveld.out" 2>"$tmp/gaveld.err" || status=$?
+  [ "$status" -eq 0 ] && cmp -s "$tmp/gaveld.out" "test/gaveld/$name.want" ||
+    { echo "FAIL gaveld $name: exit $status: $(cat "$tmp/gaveld.out" "$tmp/gaveld.err" | head -n 1 | cut -c 1-160)"; gaveldbad=$((gaveldbad + 1)); fail=$((fail + 1)); }
+done
+[ "$gaveldrows" -eq 15 ] || { echo "FAIL gaveld rows: $gaveldrows rows, want 15"; fail=$((fail + 1)); }
+echo "gaveld rows: $gaveldrows checked, $gaveldbad mismatches"
+# The demo rows (S10 U3, PLAN 8.5): each test/demo/DN.txt is one case
+# file; build/gaveld on the t1r module must exit 0 and print exactly
+# test/demo/DN.want.
+demorows=0
+demobad=0
+for c in test/demo/D*.txt; do
+  name=${c##*/}
+  name=${name%.txt}
+  demorows=$((demorows + 1))
+  status=0
+  build/gaveld "$tmp/t1r.wasm" "$c" >"$tmp/demo.out" 2>"$tmp/demo.err" || status=$?
+  [ "$status" -eq 0 ] && cmp -s "$tmp/demo.out" "test/demo/$name.want" ||
+    { echo "FAIL demo $name: exit $status: $(cat "$tmp/demo.out" "$tmp/demo.err" | head -n 1 | cut -c 1-160)"; demobad=$((demobad + 1)); fail=$((fail + 1)); }
+done
+[ "$demorows" -eq 8 ] || { echo "FAIL demo rows: $demorows rows, want 8"; fail=$((fail + 1)); }
+echo "demo rows: $demorows checked, $demobad mismatches"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

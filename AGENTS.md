@@ -4,6 +4,26 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S10
+
+- S10 adds the own C99 Wasm engine (`host/engine.c`, `host/engine.h`,
+  `host/wasmread.c`, `host/wasmread.h`, ported from ratify-lang 08cfe5d
+  with `I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`, 8 MiB module bound
+  and 16384-page memory bound) and `test/enginetool.c` (`build/enginetool`).
+- `host/gaveld.c` (`build/gaveld`) runs the T1 module (`t1r.wasm`) in
+  replay mode on hex text case files with sparse `B:H,...` groups across
+  6 kinds (`params`, `amend`, `slash`, `admit`, `release`, `outcome`).
+  Both `build/enginetool` and `build/gaveld` build with `$(CC) -O2`
+  (Q-S10-9 (a)); `langc` stays built by TinyCC.
+- `test/demo/D1` to `D8` hold the demo (2 bidders using the 2 golden Noir
+  proofs, no C generator, Q-S10-19 (a)). `test/gate.sh` checks 4 engine
+  load refusals, 8 engine rows, 15 `gaveld` rows and 8 demo rows.
+- S9c (before S10) added the T1 step entries `paramsAtT1` and `replayT1`
+  with slot images (`domain/t1.lang`, `docs/host/README.md`).
+- Next is S11: T5, the JSON report (`docs/REPORT-JSON.md`). `docs/PLAN.md`
+  section 12 has the rows S9b to S10. The rest of the state is as at S9b,
+  below.
+
 ## State at S9b
 
 - S9b makes `admit`, `slash`, `release`, `authorize` and `amendCheck` T1
@@ -110,8 +130,10 @@ section 12).
   (`REFUSE_AMOUNT`), and a closed bid list has at most 1024 bids
   (`REFUSE_BOUND`). The kernel signature slot is `DaoOutcome`, not
   `Outcome`.
-- The governance, sealed-bid and crypto layers, the targets and `gaveld`
-  are a plan only: `docs/PLAN.md` sections 4 to 8 and section 12.
+- At S4, the governance, sealed-bid and crypto layers, the targets and
+  `gaveld` were a plan only (T1 and `gaveld` replay mode are now built
+  at S10; T2 to T5 and `gaveld` member mode remain planned:
+  `docs/PLAN.md` sections 4 to 8 and section 12).
 
 ## What gavel-lang is for
 
@@ -131,12 +153,14 @@ authority with no auction.
 
 ## Programs
 
-Four C programs, all built by TinyCC (`docs/PLAN.md` section 8.3):
+Four C programs (`langc` built by TinyCC; `gaveld` built by `$(CC) -O2`,
+`docs/PLAN.md` section 8.3, Q-S10-9 (a)):
 
 - `langc`: the compiler.
 - `langc mcp`: the authoring MCP server over stdio (planned, S17).
 - `langc serve`: the same tools over HTTP behind x402 (planned, S18).
-- `gaveld`: the T1 host that runs a compiled module (planned, S10).
+- `gaveld`: the T1 host that runs a compiled module (replay mode built at
+  S10; member mode planned, S14c).
 
 ## Rules for changes
 

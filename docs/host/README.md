@@ -14,9 +14,12 @@ These files make the language and its Wasm target:
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/`
+- the host engine and `gaveld` (S10): `host/engine.c`, `host/engine.h`,
+  `host/wasmread.c`, `host/wasmread.h` and `host/gaveld.c`
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
-  `test/notrap/`, `test/review.sh`, `test/fronttool.c`,
-  `test/pathtool.c` and `test/notraptool.c`
+  `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
+  `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
+  `test/notraptool.c` and `test/enginetool.c`
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -34,9 +37,12 @@ make check-clang
 ```
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
-`build/domain.c`. Then it builds `build/langc` with
-`tcc -std=c99 -Wall -Werror`. The domain is part of the executable.
-`check-clang` compiles the same sources with
+`build/domain.c`. Then it builds `build/langc` and the front, path,
+notrap and crypto tools with `tcc -std=c99 -Wall -Werror`, and builds
+`build/enginetool` and `build/gaveld` with
+`cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost` (Q-S10-9 (a)). The domain
+is part of `build/langc`. `check-clang` checks all C sources (with
+`-Ihost` for the engine and `gaveld`) with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
@@ -252,12 +258,79 @@ Decision record: `docs/PLAN.md` sections 1 and 2.
 Only this file can declare a `family` (rule R1). `domain/README.md` tells
 how to replace the sample domain.
 
+## gaveld
+
+`build/gaveld` (`host/gaveld.c`) is the T1 host in replay mode (S10,
+Q-S10-3 (a), Q-S10-8 (a), Q-S10-13 (a), Q-S10-18 (a)). Member mode is not
+built yet (S14c). It holds no secret, has no crypto code and passes a
+`NULL` host import binding to the own C99 Wasm engine (`host/engine.c`).
+
+Usage:
+
+```sh
+build/gaveld MODULE CASE
+```
+
+`MODULE` is the T1 Wasm module (`langc --kit build domain/t1.lang`, built
+as `t1r.wasm` in `test/gate.sh`). `CASE` is a text file with one record
+per line and no blank lines (at most `ENTRY_MAX = 4096` records,
+`GROUP_MAX = 65536` groups, `POOL_MAX = 1048576` words, `LINE_CAP = 2 MiB`
+or 2097152 bytes per line).
+
+Each record has the form `KIND G G ...` (space-separated), where each
+group `G` is `B:H,H,...`: `B` is a decimal byte offset (a multiple of 8)
+inside the field span of `KIND`, and each `H` is one `u64` word in 1 to 16
+hex digits. The 6 kinds are:
+
+- `params`: must be record 1 (and only record 1); `B` is relative to the
+  16393-word `Params` image (`[0, 131144)`). It sets the start `p_img`,
+  prints no line and runs no `paramsAtT1` flag-0 check (Q-S10-16 (a)).
+- `amend`: calls `paramsAtT1` with flag 1 at byte 64, `p_img` at byte 72
+  and groups in `[131216, 794864)`. At status 0, copies the 16393-word
+  image from byte 794864 into `p_img` and prints `N amend valid`. At
+  status 2, prints `N amend stop` and stops the fold.
+- `slash`: calls `replayT1` with `hs_img` at byte 64 and groups in
+  `[65608, 66888)`. At status 0, reads `rpValid` at byte 66888 (1 =
+  `valid`, 0 = `invalid REASON`), `rpWhy` at byte 66896 and `rpNext`
+  (8193 words at byte 66904), updates `hs_img` to `rpNext`, and prints
+  `N slash valid` or `N slash invalid REASON`.
+- `admit`: calls `admitT1` with `p_img` at byte 64, `hs_img` at byte
+  131208 and groups in `[196752, 525160)`. At status 0, reads the out
+  words at bytes 0 and 8 (`0` = `valid`, `1` = `invalid REASON`). At
+  status 2, prints `N admit refused` and goes on (Q-S10-15 (a)). State
+  does not change.
+- `release`: standalone (no state written or changed); calls `releaseT1`
+  with groups in `[64, 1130664)`. Status 0 prints `N release valid`;
+  status 2 prints `N release refused`.
+- `outcome`: standalone (no state written or changed); line syntax
+  `outcome FLAG RESERVE G ...` with 2 decimal call args (1 to 19 digits
+  each) before groups in `[64, 8264)`. Calls `outcomeT1` with
+  `(FLAG, RESERVE)`, reads out words `W0`, `W1`, `W2` at bytes 0, 8 and
+  16, and prints `N outcome W0 W1 W2` in decimal.
+
+The 8 `REASON` names are `badCert`, `badProof`, `late`, `early`,
+`slashed`, `notAccepted`, `wrongHeight` and `malformed`. Status 1 on any
+entry prints `N KIND refused` and the fold goes on without changing state.
+
+`gaveld` parses the full `CASE` file before loading `MODULE`. A parse
+failure (including a line over `LINE_CAP`) prints `- invalid malformed`
+and exits 0 with no module call. Before each call, `gaveld` zeroes the
+full Wasm linear memory (`memset`), the same clear that `test/enginetool.c`
+uses before a slot call, then writes the state images and the record
+groups. Exit codes: `0` when the fold ends (all records or `stop`) or on
+`- invalid malformed`; `1` on a load or engine error (`gaveld: load: MSG`
+or `gaveld: N KIND: MSG` on stderr); `2` on usage error.
+
+A `release` record at the full 141325-word span with long hex words would
+exceed `LINE_CAP` (2 MiB) and parse as malformed; D5 uses 57355 words and
+fits.
+
 ## Gate
 
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
-shows the lines and the counts at S3. `docs/STATUS.md` (Implemented)
-gives the counts of today and the lines that later stages added:
+shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
+lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -276,6 +349,10 @@ gives the counts of today and the lines that later stages added:
 | `spine evals: 10 checked` | `langc --kit eval` gives each eval of `test/ir/spine.lang` at 4 |
 | `wasm: 33 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
 | `differential: 998 cases, 0 mismatches` | node and `langc eval` agree on every grid case; a `trap` fails |
+| `engine refusals: 4 checked` | `build/enginetool` refuses `big` (8 MiB + 1 zero bytes), `badid` (section id 14), `test/engine/pages.wat` and `test/engine/unbound.wat`, each with exit 1 |
+| `engine rows: 8 checked, 0 mismatches` | `build/enginetool` matches node on 8 T1 rows (one per T1 entry: 7 D rows plus the `slashT1` G row) |
+| `gaveld rows: 15 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/gaveld/*.want` (4 closed-log cases and 11 malformed cases) |
+| `demo rows: 8 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/demo/D1.want` to `D8.want` |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

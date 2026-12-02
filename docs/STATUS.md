@@ -139,26 +139,37 @@ pending). The next slice is S9: the Wasm module with the prelude.
 - S9a: the host form. The lowering makes `Amount` and `Size` words and
   lowers a run-time `elim`, a bounded walk, list parameters and out
   words. `domain/t1.lang` has the entry `outcomeT1`.
-- The gate (S9c): 38 examples, 18 parse refusals, 193 check refusals, 10
+- S10: the own C99 Wasm engine (`host/engine.c`, `host/engine.h`,
+  `host/wasmread.c`, `host/wasmread.h`, ported from ratify-lang 08cfe5d
+  with the 4 i64 ops and 8 MiB / 16384-page bounds), `build/enginetool`,
+  `build/gaveld` in replay mode (`host/gaveld.c`, sparse `B:H,...` hex
+  records across 6 kinds `params`, `amend`, `slash`, `admit`, `release`
+  and `outcome`) and the demo D1 to D8 in `test/demo/` (2 bidders using
+  the 2 golden Noir proofs, Q-S10-1 to Q-S10-23).
+- The gate (S10): 38 examples, 18 parse refusals, 193 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
-  rows, 10 spine evals, 51 Wasm modules valid, 4315 differential cases
-  with 0 mismatches, 1568 kernel wasmtime cases with 0 mismatches, 49
-  differential and 12 golden T1 rows with 0 mismatches (8 abi and 7 ir
-  rows), 47 differential and 7 golden slot rows with 0 mismatches (17 abi,
-  6 ir and 2 locals rows);
+  rows, 4 engine refusals, 10 spine evals, 51 Wasm modules valid, 4315
+  differential cases with 0 mismatches, 1568 kernel wasmtime cases with 0
+  mismatches, 49 differential and 13 golden T1 rows with 0 mismatches (8
+  abi and 7 ir rows), 8 engine rows with 0 mismatches, 15 gaveld rows
+  with 0 mismatches, 8 demo rows with 0 mismatches, 47 differential and
+  7 golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module
   passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S10 to S22: the rest of the targets T1 to T5, A1 to A7 and the close.
-   S9a lowers `outcome` with no crypto (Q-S9-5 (a)). S9b lowers `admitT1`,
-   `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` with the
-   crypto prelude as emitted Wasm kernels (Q-S9-4 (a)). S9c lowers
-   `paramsAtT1` and `replayT1`, the steps of `paramsAt` and `replay`, with
-   the image form (`docs/host/README.md`, Entries). S10 comes next.
+1. S11 to S22: the rest of the targets T2 to T5, `gaveld` member mode,
+   A1 to A7 and the close. S9a lowers `outcome` with no crypto
+   (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
+   `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
+   Wasm kernels (Q-S9-4 (a)). S9c lowers `paramsAtT1` and `replayT1`, the
+   steps of `paramsAt` and `replay`, with the image form
+   (`docs/host/README.md`, Entries). S10 adds the own C99 Wasm engine,
+   `build/enginetool`, `build/gaveld` in replay mode and the demo D1 to
+   D8 (`docs/host/README.md`, gaveld). S11 comes next.
 
 ## Known limits
 
@@ -192,6 +203,20 @@ pending). The next slice is S9: the Wasm module with the prelude.
   the same `domain/t1.lang`, thus a change of that file changes both
   sides. No golden row covers the two parts. Only the IR head row sees a
   change of them (S9c u6, the mutants P3 and P7).
+- In S10 u6, 23 of 26 mutants are killed and 3 survive (documented only,
+  Q-S10-23 (a)): `E5` (`load_word` byte 7 in `host/engine.c`; gavel
+  `Word` limbs are 32-bit and no engine row loads a value at or above
+  2^56), `G3` (`parse_group` upper span tail check in `host/gaveld.c`;
+  `test/gaveld/m-span.txt` tests only `off < lo`), and `G6` (`step_amend`
+  `p_img` update in `host/gaveld.c`; no post-amend admit reads `p_img`).
+- `amendMsg` (`domain/domain.lang:1752`) hashes only tag 0 and does not
+  bind `amTo a` or the ballots (S10 U3 O1, `docs/PLAN.md` OI-46).
+- `gaveld` caps each case line at `LINE_CAP = 2 MiB` (2097152 bytes) and
+  each case file at 4096 records. A release record at the full
+  141325-word span with long hex words would exceed `LINE_CAP` and give
+  `- invalid malformed` (D5 has 57355 words and fits).
+- `gaveld` implements replay mode only. Member mode (TCP links, OS seed
+  and WRK rounds) is not built yet (S14c).
 - The kernel signature slot is `DaoOutcome`, not `Outcome` (OI-23).
 - `hsMsg`, `schnorrCheck` and `g16Verify` are sealed: on an open argument
   they do not unfold, so a law cannot look inside them (Q-S8a-9 (a)). The

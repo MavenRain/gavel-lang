@@ -8,12 +8,15 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
 ## Toolchain
 
 - TinyCC 0.9.28rc (AArch64 Darwin) builds `build/langc` with
-  `-std=c99 -Wall -Werror` (`Makefile:6`). `PIN` has the exact version.
+  `-std=c99 -Wall -Werror` (`Makefile:7`). `PIN` has the exact version.
 - `cc -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only` checks the same
-  sources (`make check-clang`, `Makefile:7`). Each switch on an enum names
+  sources (`make check-clang`, `Makefile:8`). Each switch on an enum names
   every case and has no default arm.
 - `tcc -run gen/embed.c` turns `domain/domain.lang` into `build/domain.c`
-  at build time (`Makefile:20`). The domain is part of the executable.
+  at build time (`Makefile:31`). The domain is part of the executable.
+- `build/enginetool` and `build/gaveld` build with
+  `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost` (`Makefile:54`,
+  `Makefile:58`, Q-S10-9 (a)) and pass `make check-clang`.
 - The kit uses the C99 `uint64_t` type for `Nat`. Unsigned arithmetic in
   C wraps modulo 2^64, so the evaluator and the IR use explicit carry
   tests to find an overflow.
@@ -100,6 +103,21 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
   `def memory` stays an entry (`test/ir/memnohost.lang`). The allocator
   `alloc` has no export.
 - Source files are at most 1 MiB (`src/front/front.h:7`).
+- The own C99 Wasm engine (`host/engine.c`, `host/engine.h`,
+  `host/wasmread.c`, `host/wasmread.h`, ported from ratify-lang 08cfe5d
+  with `I64_AND`, `I64_XOR`, `I64_SHL` and `I64_SHR_U`) bounds a module
+  to 8 MiB (`WASM_MODULE_MAX`, `host/wasmread.h:26`), memory to 16384
+  pages or 1 GiB (`ENGINE_PAGE_MAX`, `host/engine.h:30`), functions and
+  types to 16384, exports to 32768, parameters to 256, frame locals to
+  65536, globals to 16, custom sections to 8, data segments to 16, value
+  stack to 65536, labels to 16384 and call depth to 256. It has no step
+  fuel.
+- `gaveld` (`host/gaveld.c:36-37`) bounds a case file to 4096 records
+  (`ENTRY_MAX`), 65536 groups (`GROUP_MAX`), 1048576 words (`POOL_MAX`)
+  and 2 MiB per line (`LINE_CAP`). A line above `LINE_CAP` parses as
+  `- invalid malformed` (a full 141325-word release record with long hex
+  words would exceed it; D5 has 57355 words and fits). Before each call,
+  `gaveld` zeroes the full linear memory.
 
 ## Measured numbers
 
@@ -118,6 +136,18 @@ on 2026-10-08 on AArch64 Darwin. The gate facts below describe gavel-lang S9a.
   794864. The image of `replayT1` is 8195 words. The S9c gate CPU of
   record is 736.4 s of children CPU, from a run at load 8 to 42
   (the close of S9c, 2026-12-01), below the budget of 1050 s.
+- At S10 (the u5 tree), `make check` adds 4 engine load refusals, 1
+  golden T1 row (`slashT1`, 13 golden T1 rows total), 8 engine rows, 15
+  `gaveld` rows and 8 demo rows, all with 0 mismatches. Standalone block
+  timings at load about 21: `gaveld` 15 rows = 40.76 s CPU / 59.09 s
+  wall / 738 MB RSS; `demo` 8 rows = 43.08 s CPU / 58.81 s wall / 738 MB
+  RSS. The u5 gate (Run 2 GREEN, load about 11) took 799.5 s of children
+  CPU, 1040.4 s wall and 2738064 KiB (about 2.61 GiB) peak tree RSS
+  (Run 1 hit the 4 GiB tree guard at 4764928 KiB in the pre-existing
+  `node --liftoff` run of `t1a.wasm`). Gate CPU swung by about 100 s
+  across U1, U2 and U3 (842.6 s, 845.5 s, 799.5 s) under varying host
+  load. The S10 gate CPU of record is 1045.0 s of children CPU, from a
+  run at load 10 to 12 (the close of S10, 2026-12-02), below the budget of 1050 s.
 - S9b adds two base ops to `langc eval` in C: `keccakFC` and
   `poseidonPermC` (`src/front/eval.c`, Q-S9b-u2-1 (a)). Each takes fuel
   steps: 155 for each Keccak round, 64 x 18 for a full Poseidon round and
