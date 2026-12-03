@@ -8,7 +8,11 @@ CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c
-SRC = src/main.c $(FRONT) $(TARGET)
+# The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
+# (a copy of permit-lang). src/front/report.c writes the report lines.
+JSON = src/jsonout.c host/jsonin.c host/jcs.c
+REPORT = src/front/report.c $(JSON)
+SRC = src/main.c $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 NOTRAP_TOOL = test/notraptool.c
@@ -16,6 +20,8 @@ NOTRAP_TOOL = test/notraptool.c
 ENGINE_TOOL = test/enginetool.c host/engine.c host/wasmread.c
 # gaveld (S10 U2): the T1 host in replay mode, on the same engine.
 GAVELD = host/gaveld.c host/engine.c host/wasmread.c
+REPORT_TOOL = test/reporttool.c
+JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 # The crypto layer (S8): the C oracle of test/cryptotool.c. langc does not
 # link it; only build/cryptotool does.
 CRYPTO = src/crypto/u256.c src/crypto/bn254.c src/crypto/keccak.c src/crypto/poseidon.c
@@ -24,14 +30,14 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
 build/langc: $(SRC) $(HEADERS) build/domain.c
-	$(TCC) $(CFLAGS) -o build/langc $(SRC) build/domain.c
+	$(TCC) $(CFLAGS) -Ihost -o build/langc $(SRC) build/domain.c
 
 build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
@@ -57,16 +63,26 @@ build/gaveld: $(GAVELD) $(HEADERS)
 	mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Werror -Isrc -Ihost -o build/gaveld $(GAVELD)
 
+build/reporttool: $(REPORT_TOOL)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/reporttool $(REPORT_TOOL)
+
+build/jsontool: $(JSON_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ihost -o build/jsontool $(JSON_TOOL)
+
 check-clang: build/domain.c
-	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
+	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(PATH_TOOL)
 	$(CC) $(CLANG_FLAGS) $(NOTRAP_TOOL)
 	$(CC) $(CLANG_FLAGS) $(CRYPTO_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(ENGINE_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(GAVELD)
+	$(CC) $(CLANG_FLAGS) $(REPORT_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(JSON_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

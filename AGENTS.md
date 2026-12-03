@@ -4,6 +4,29 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S11
+
+- S11 adds T5, the JSON report (`docs/REPORT-JSON.md`, Q-S11-1 to Q-S11-8
+  (a)): `langc [--kit] report PROG` (`src/front/report.c`,
+  `src/front/report.h`, `src/main.c`) writes RFC 8785 (JCS) JSON Lines
+  through `src/jsonout.{c,h}`, `host/jsonin.{c,h}` and `host/jcs.{c,h}`
+  (ported from ratify-lang 08cfe5d). `gaveld` does not change.
+- Line kinds: `program` (counts, section 6 law table 10/13/2/6 of 31,
+  `"leaks":["OI-10","OI-14"]`), `params` (rule, reserve, committee, G1 to
+  G3 margins, slot, deadlines), `outcome` (`sale` with `winner`/`price`,
+  or `noSale`), `log` and `height` (`h = 0..length` with `paramsAt h`
+  fields, plus `entry`, `verdict` from `replay` and `reason` on invalid
+  for `h >= 1`).
+- `build/reporttool` (`test/reporttool.c`, 3 write-error rows) and
+  `build/jsontool` (`test/jsontool.c`, 5 escape rows) build with TinyCC.
+  `test/gate.sh` checks 5 rows in `test/report/` (4 golden pairs plus
+  `refused.lang`), `build/reporttool` and `build/jsontool`. Gate
+  children-CPU budget is 1080 s (Q-S11-4 (a); u4 full gate 816.7 s). S11
+  u5 mutants: 10 of 10 KILLED.
+- Next is S12: T2, the ZK relation export and the TFHE share relation.
+  `docs/PLAN.md` section 12 has the rows S9b to S11. The rest of the
+  state is as at S10, below.
+
 ## State at S10
 
 - S10 adds the own C99 Wasm engine (`host/engine.c`, `host/engine.h`,

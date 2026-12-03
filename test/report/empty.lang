@@ -1,0 +1,9 @@
+-- S11 report row: no Params, Outcome or Log defs (only Size and Committee).
+def s1 : Size := szS sz0
+def s3 : Size := szS (szS (szS sz0))
+def p0 : Party := party fxKey1
+def p1 : Party := party fxKey2
+def p2 : Party := party fxKey3
+def p3 : Party := party fxKey4
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+def board : Committee := committee members s3 s1 refl refl

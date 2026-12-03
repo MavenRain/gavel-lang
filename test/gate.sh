@@ -638,6 +638,47 @@ for c in test/demo/D*.txt; do
 done
 [ "$demorows" -eq 8 ] || { echo "FAIL demo rows: $demorows rows, want 8"; fail=$((fail + 1)); }
 echo "demo rows: $demorows checked, $demobad mismatches"
+# The JSON report (S11 u3, Q-S11-2 (a)): test/report/NAME.json is the
+# `langc report` text of test/report/NAME.lang (guest mode, no --kit). Each
+# golden run exits 0 with no stderr, and the text equals NAME.json byte for
+# byte. test/report/refused.lang exits 1 with 0 stdout bytes and
+# REFUSE_CENSOR on stderr.
+reports=0
+for want in $(printf '%s\n' test/report/*.json | LC_ALL=C sort); do
+  reports=$((reports + 1))
+  name=$(basename "$want" .json)
+  status=0
+  build/langc report "test/report/$name.lang" >"$tmp/r.out" 2>"$tmp/r.err" || status=$?
+  if [ "$status" -ne 0 ] || [ -s "$tmp/r.err" ]; then
+    echo "FAIL report $name: exit $status $(head -n 1 "$tmp/r.err" | cut -c1-120)"
+    fail=$((fail + 1))
+  elif ! cmp -s "$want" "$tmp/r.out"; then
+    echo "FAIL report $name: the text is not $want: $(cmp "$want" "$tmp/r.out" 2>&1 | cut -c1-120)"
+    fail=$((fail + 1))
+  fi
+done
+reports=$((reports + 1))
+status=0
+build/langc report test/report/refused.lang >"$tmp/r.out" 2>"$tmp/r.err" || status=$?
+first=$(head -n 1 "$tmp/r.err")
+case "$status:$(test -s "$tmp/r.out" && echo nonempty || echo empty):$first" in
+  '1:empty:langc: REFUSE_CENSOR: '*) ;;
+  *) echo "FAIL report refused: exit $status $(wc -c <"$tmp/r.out") bytes: $first"; fail=$((fail + 1)) ;;
+esac
+[ "$reports" -eq 5 ] || { echo "FAIL report rows: $reports rows, want 5"; fail=$((fail + 1)); }
+echo "report rows: $reports checked"
+# The write errors of langc report (S11 u3, a port of ratify-lang
+# test/reporttool.c): build/reporttool runs report on test/report/params.lang
+# with writable stdout, read-only stdout and a closed pipe, then writes its count line.
+if ! build/reporttool build/langc test/report/params.lang; then
+  fail=$((fail + 1))
+fi
+# The string escapes of src/jsonout.c (S11 u1, Q-S11-2 (a)): build/jsontool
+# writes 5 strings through out_bytes and out_line, and compares each line
+# with its RFC 8785 form. It writes the count line.
+if ! build/jsontool; then
+  fail=$((fail + 1))
+fi
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

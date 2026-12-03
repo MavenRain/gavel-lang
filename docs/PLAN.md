@@ -18,7 +18,15 @@ questions. "design sec N" is section N of `design/DESIGN.md`. Section 14
 lists the questions for the USER. A reading that is not ruled stays a
 recommendation.
 
-Status: S10 DONE (commit pending), S11 NEXT. S10 builds the own C99 Wasm
+Status: S11 DONE (commit pending), S12 NEXT. S11 builds T5, the JSON
+report (`docs/REPORT-JSON.md`): `langc [--kit] report PROG`
+(`src/front/report.c`, `src/front/report.h`) over the RFC 8785 (JCS)
+JSON layer (`src/jsonout.c`, `host/jsonin.c`, `host/jcs.c`, ported from
+ratify-lang 08cfe5d), with 5 golden/refusal report rows in `test/report/`,
+3 write-error rows (`build/reporttool`), 5 escape rows (`build/jsontool`),
+a 1080 s gate children-CPU budget (u4 full gate 816.7 s) and 10/10
+killed mutants (Q-S11-1 to Q-S11-8 (a)).
+S10 DONE: S10 builds the own C99 Wasm
 engine (`host/engine.c`, `host/wasmread.c`, ported from ratify-lang
 08cfe5d with the 4 i64 ops and 8 MiB / 16384-page bounds), the driver
 `build/enginetool`, and `build/gaveld` in replay mode (`host/gaveld.c`,
@@ -305,6 +313,14 @@ the crypto prelude in Wasm).
 | 2026-12-02 | Q-S10-21 "(a) Main loop build": run the u5 demo build in the main loop by hand. (USER, S10 s11) |
 | 2026-12-02 | Q-S10-22 "(a) D5 splice": D5 (early release) splices `imOpA` words 1 to 16394 (`auc` and `Params`) with the plain `certE` image (40961 words, keys 2 to 4 at height 1) because the guest type refuses an early `Opening`; the `gaveld` hand run sets the want (`1 release refused`). (USER, S10 s12) |
 | 2026-12-02 | Q-S10-23 "(a) Document only (Recommended)": keep `E5`, `G3` and `G6` as documented u6 mutant survivors in the u7 docs, with no new test cases and no gate count change (same as Q-S9c-16 (a)). (USER, S10 s16) |
+| 2026-12-02 | Q-S11-1 "(a) langc report": `langc [--kit] report PROG` (ratify-lang S11 form) writes the facts of the closed defs of PROG; the verdict at height h comes from evaluating `replay` on each closed Log. `gaveld` does not change (no `gaveld --json`). (USER, S11 s1) |
+| 2026-12-02 | Q-S11-2 "(a) Port ratify JCS": copy ratify-lang 08cfe5d `src/jsonout.c`, `host/jsonin.c`, `host/jcs.c` (RFC 8785 round trip per line, JSON Lines, `"gavel":1` + `kind`), plus `test/jsontool.c` (5 escape rows) and `test/reporttool.c` (2 write-error rows). (USER, S11 s1) |
+| 2026-12-02 | Q-S11-3 "(a) Full ratify-style set": `program` (line counts, section 6 law counts 10/13/2/6 of 31 from a constant table, leak notes OI-10 and OI-14), `params` for each closed `Params` (rule, reserve, n, t, f, ta, G1/G2/G3 margins, slot, stamp end, release), `outcome` for each closed `Outcome` (winner, price or noSale), `log` + `height` lines (`paramsAt h` margins + `replay` verdict at h); 5 rows in `test/report/`. (USER, S11 s1) |
+| 2026-12-02 | Q-S11-4 "(a) 1080 s budget": raise the gate children-CPU budget from 1050 s to 1080 s (a 30 s S11 allowance). Measure the S11 block alone with `/usr/bin/time -l` (< 10 s; measured 1.05 s real, 0.98 s CPU, 201 MiB RSS in s4; full u4 gate measured 816.7 s CPU in s5). (USER, S11 s1) |
+| 2026-12-02 | Q-S11-5 "(a) outcome result": `outcome` has `"result":"sale"` or `"noSale"`; `winner` and `price` appear only on a sale. (USER, S11 s3) |
+| 2026-12-02 | Q-S11-6 "(a) height verdict": `height` h >= 1 has `entry` (`"amend"`, `"slash"` or `"admit"`), `verdict` (`"valid"` or `"invalid"`) and `reason` (the `Reason` ctor name) only when invalid. (USER, S11 s3) |
+| 2026-12-02 | Q-S11-7 "(a) height params": `height` lines carry all `params` keys of `paramsAt h`, without `name` (ratify form). (USER, S11 s3) |
+| 2026-12-02 | Q-S11-8 "(a) program leaks": `program` carries `"leaks":["OI-10","OI-14"]`; the text is in `docs/REPORT-JSON.md`. (USER, S11 s3) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -644,8 +660,13 @@ eligibility witness; the canonical coordinate check.
   module runs the rounds of one member (Q-S1-2 (b)): base OT, OT
   extension, the authenticated preprocessing, the garbling and the
   evaluation (OI-15). M1 is ASSUMED.
-- T5: the JSON report: the auction facts, the governance facts (the G1 to
-  G3 margins), the law counts and the verdict for each log height.
+- T5: the JSON report, built in S11 (`docs/REPORT-JSON.md`, Q-S11-1 to
+  Q-S11-8 (a)): `langc [--kit] report PROG` (`src/front/report.c`,
+  `src/jsonout.c`, `host/jsonin.c`, `host/jcs.c`) writes RFC 8785 (JCS)
+  JSON Lines with the program law counts and leak tags (`OI-10`, `OI-14`),
+  the closed `Params` facts (G1 to G3 margins), the closed `Outcome`
+  facts and each `Log` height with its `paramsAt` fields and `replay`
+  verdict.
 
 ### 8.3 Four C programs
 
@@ -734,7 +755,10 @@ harness. The kit's node differential stays.
 - Law rows for G1 to G3 on the demo committee, A1, A2, A4 on bid lists.
 - `test/notraptool.c` on each module; differential rows under node and
   wasmtime (T1).
-- Golden files for T2 to T5.
+- Golden files for T2 to T5. T5 is covered from S11 (`test/report/*.lang`
+  and `.json`, 5 rows including `refused.lang`, plus `build/reporttool`
+  3 write-error rows and `build/jsontool` 5 escape rows); T2 to T4 stay
+  for later slices.
 - x402: a C client against a local `langc serve` and a stub facilitator in
   C.
 - x402 on the test network (Q-S0-25 (b), Q-S1-5 (a), Q-S1-6 (a)): from
@@ -753,7 +777,7 @@ harness. The kit's node differential stays.
 | Source | What | Where |
 |---|---|---|
 | lang-template 5265a2a | the tcc-wasm kit | `hosts/tcc-wasm` |
-| ratify-lang a46d5df, 71f2c22, 796f442 | a46d5df (S2, Q-S0-14 (a), Q-S2-1 (a)): the Cubical TT kernel, a port of permit-lang 3d47120 without R0, the affine layer and the domain words: `src/front/`, `src/main.c`, `test/fronttool.c`, `test/pathtool.c`, `test/review.sh`, `test/gate.sh`, `domain/domain.lang` and the kernel rows. 71f2c22 (S3): the R0 reading, `REFUSE_PARTIAL`, `src/wasmop.h`, the no-trap Wasm writer, `test/notraptool.c`, the trap row. 796f442: R1, the governance layer, the Wasm engine; not its host-import ABI (Q-S0-13 (b)) | docs/PLAN.md; seed 55310c5 docs/PLAN.md lines 43 to 128; S2 surveyed the kernel; S3 surveys the R0 delta |
+| ratify-lang a46d5df, 71f2c22, 796f442, 08cfe5d | a46d5df (S2, Q-S0-14 (a), Q-S2-1 (a)): the Cubical TT kernel, a port of permit-lang 3d47120 without R0, the affine layer and the domain words: `src/front/`, `src/main.c`, `test/fronttool.c`, `test/pathtool.c`, `test/review.sh`, `test/gate.sh`, `domain/domain.lang` and the kernel rows. 71f2c22 (S3): the R0 reading, `REFUSE_PARTIAL`, `src/wasmop.h`, the no-trap Wasm writer, `test/notraptool.c`, the trap row. 796f442: R1, the governance layer, the Wasm engine; not its host-import ABI (Q-S0-13 (b)). 08cfe5d (S10, S11): the Wasm engine (`host/engine.{c,h}`, `host/wasmread.{c,h}`), the RFC 8785 JSON/JCS layer (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`, originally permit-lang), `test/jsontool.c`, `test/reporttool.c` and the `report.c` / `docs/REPORT-JSON.md` pattern | docs/PLAN.md; seed 55310c5 docs/PLAN.md lines 43 to 128; S2 surveyed the kernel; S3 surveys the R0 delta; S10 and S11 port 08cfe5d |
 | sealed-lang 30d4d5f | the eligibility relation, hu, cm, `slashUsr` on chain | SPEC.md |
 | quorum-lang 8d1a113 | `src/crypto` (bn254, elgamal, bgw, dkg): the reference of the guest prelude and a C oracle in the gate (Q-S1-3 (b)) | src/crypto |
 | Wang, Ranellucci, Katz (CCS 2017) | WRK authenticated garbling (Q-S1-1 (b)); no sibling source | the paper |
@@ -782,8 +806,8 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S9a | T1 part 1a (Q-S9-5 (a)): the kernel lowering to Wasm with `outcome` as the first entry, no crypto. Built (Q-S9-1 to Q-S9-3, Q-S9-6 to Q-S9-8, Q-S9-39): the run-time `elim`, the bounded walk, the input ABI (the exported memory and the host region), `Amount` and `Size` as one `i64` word (`amSucc` on a run-time Amount gives `REFUSE_LOWER`), the status (1 = a list count above 1024) and the out words, the kit wrapper `outcomeT1` in `domain/t1.lang`, the refusal of an entry named `memory` in a module with a host-form entry, a list argument form in `langc eval`, and the host form in `test/run-wasm.mjs`. Gate: 48 Wasm modules valid, 2747 differential cases, 18 differential and 5 golden T1 rows, all with 0 mismatches; 8 ir refusals. Mutants: 15 of 17 KILLED (M1 to M10, M10b, M12, M13, M15, M16); M11 (the walk stop) and M14 (the `VAL_PI` item) are accepted survivors. | DONE |
 | S9b | T1 part 1b: admit, slash, release, authorize and amendCheck as T1 entries (the crypto prelude in Wasm). Built (Q-S9-4 (a), Q-S9-9 (b), Q-S9-10 (a), Q-S9-11 (b), Q-S9b-u2-1 to Q-S9b-u6-5): the C builtins `keccakFC` and `poseidonPermC`; emitted Wasm kernels for `feMulC`, `keccakFC`, `poseidonPermC`, `ptMulC` and `pairCheckC`, with a fixed scratch area (4096 bytes, 65536 bytes in a module with the pairing kernel); the eval Amount limit 256 (eval skips an `ih` that the step does not use); the fixed-slot entry form with the status 1 (a bound or tag guard) and the status 2 (a law fails, `Sum Unit R`); the T1 wrappers `admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` in `domain/t1.lang`; a closed `Certificate` with more than 1024 entries gives `REFUSE_BOUND` (Q-S9b-u4a-3); a slot entry with a list result writes the count word at byte 64 + 8 * S of the host region (S = the slot words before the out-list slot), then the elements, and the host reads the list only on the status 0 (on the walk status 1 the element words are partly written); an enum or `Sum Unit Unit` slot word at or above its constructor count gives the status 1, tested before the body. Gate GREEN (the CPU of record is 941.6 s, USER s42). Mutants: 40 KILLED, 3 recorded survivors (AM2, DEC8IDX, D4SUM). | DONE |
 | S9c | T1 part 1c: paramsAt and replay (the Log). Built (Q-S9c-1 to Q-S9c-14, O-s1-1 (a)): the step entry form (one T1 call for each log entry; the host keeps the current Params and the slashed Handles between calls), `paramsAtT1` (the Params at height h + 1 from the Params at h and entry h; an amend entry runs `amendCheck`, status 2 on a failure) and `replayT1` (the slash step: the Verdict and the next Handles) in `domain/t1.lang`. The kernel writes a slot result as an image in the layout of its slot parameter (`paramsAtT1`: 16393 words at byte 794864; `replayT1`: 8195 words); `test/run-wasm.mjs` reads it with the call word `mem:B:N`. A program def with a slot parameter and a Sum or non-word family result is a named refusal in the kit modes abi, ir and build (O-s1-1 (a), Q-S9c-12 (a)). The kernel has no log bound (Q-S9c-5 (a), OI-36). Gate GREEN: 51 Wasm modules, 4315 differential cases, 49 differential and 12 golden T1 rows, 47 differential and 7 golden slot rows, all with 0 mismatches (the CPU of record is 736.4 s at load 8 to 42, s20). Mutants (the u6 kit record): 11 of 11 KILLED (P1 to P7, R1 to R4); 6 of them (P3, P5, P6, P7, R3, R4) die only by the IR head row (Q-S9c-16, default (a)). | DONE |
-| S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. Built (Q-S10-1 to Q-S10-23): own C99 Wasm engine (`host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`) ported from ratify-lang 08cfe5d with the 4 i64 ops (`I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`), 8 MiB module bound and 16384-page (1 GiB) memory bound; `test/enginetool.c` and `build/enginetool` (`$(CC) -O2`, Q-S10-9 (a)); `host/gaveld.c` and `build/gaveld` in replay mode (sparse `B:H,...` groups at absolute bases, 6 kinds `params`, `amend`, `slash`, `admit`, `release` and `outcome`, full memory clear before each call, `ENTRY_MAX` 4096, `LINE_CAP` 2 MiB); `test/engine/`, `test/gaveld/` (4 closed-log and 11 malformed rows), `test/demo/D1` to `D8` (2 bidders, probe plus `demo.py`, Q-S10-19 (a)), and the `slashT1` golden row in `test/ir/t1-rows.txt` (Q-S10-10 (a)). Gate GREEN: 51 Wasm modules, 4315 differential cases, 1568 kernel wasmtime cases, 49 differential and 13 golden T1 rows (8 abi, 7 ir), 4 engine load refusals, 8 engine rows, 15 gaveld rows, 8 demo rows, 47 differential and 7 golden slot rows (17 abi, 6 ir, 2 locals), all with 0 mismatches (the CPU of record is 1045.0 s at load 10 to 12, s17). Mutants (u6): 23 of 26 KILLED, 3 SURVIVED, 0 INVALID (Engine 6/7, gaveld core 11/13, U3/demo 6/6); documented survivors `E5` (`load_word` byte 7), `G3` (`parse_group` upper span tail) and `G6` (`step_amend` `p_img` update) per Q-S10-23 (a). New open item: OI-46. | DONE (commit pending) |
-| S11 | T5: the JSON report, `docs/REPORT-JSON.md`. | |
+| S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. Built (Q-S10-1 to Q-S10-23): own C99 Wasm engine (`host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`) ported from ratify-lang 08cfe5d with the 4 i64 ops (`I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`), 8 MiB module bound and 16384-page (1 GiB) memory bound; `test/enginetool.c` and `build/enginetool` (`$(CC) -O2`, Q-S10-9 (a)); `host/gaveld.c` and `build/gaveld` in replay mode (sparse `B:H,...` groups at absolute bases, 6 kinds `params`, `amend`, `slash`, `admit`, `release` and `outcome`, full memory clear before each call, `ENTRY_MAX` 4096, `LINE_CAP` 2 MiB); `test/engine/`, `test/gaveld/` (4 closed-log and 11 malformed rows), `test/demo/D1` to `D8` (2 bidders, probe plus `demo.py`, Q-S10-19 (a)), and the `slashT1` golden row in `test/ir/t1-rows.txt` (Q-S10-10 (a)). Gate GREEN: 51 Wasm modules, 4315 differential cases, 1568 kernel wasmtime cases, 49 differential and 13 golden T1 rows (8 abi, 7 ir), 4 engine load refusals, 8 engine rows, 15 gaveld rows, 8 demo rows, 47 differential and 7 golden slot rows (17 abi, 6 ir, 2 locals), all with 0 mismatches (the CPU of record is 1045.0 s at load 10 to 12, s17). Mutants (u6): 23 of 26 KILLED, 3 SURVIVED, 0 INVALID (Engine 6/7, gaveld core 11/13, U3/demo 6/6); documented survivors `E5` (`load_word` byte 7), `G3` (`parse_group` upper span tail) and `G6` (`step_amend` `p_img` update) per Q-S10-23 (a). New open item: OI-46. | DONE |
+| S11 | T5: the JSON report, `docs/REPORT-JSON.md`. Built (Q-S11-1 to Q-S11-8 (a)): RFC 8785 (JCS) JSON layer ported from ratify-lang 08cfe5d (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`), `langc [--kit] report PROG` (`src/front/report.{c,h}`, `src/main.c`), `test/report/` (4 golden pairs `empty`, `params`, `outcome`, `log` plus `refused.lang`), `test/reporttool.c` (`build/reporttool`, 2 write-error rows), `test/jsontool.c` (`build/jsontool`, 5 escape rows) and `docs/REPORT-JSON.md`. Gate block (`test/gate.sh:641-681`) alone: 1.05 s real, 0.98 s CPU, 201 MiB RSS (< 10 s, Q-S11-4 (a)). Full u4 gate GREEN on `3afbe9b` (first full gate on committed `host/gaveld.c`): adds `report rows: 5 checked`, `report write errors: 2 checked` and `json escapes: 5 checked` (33 kept lines, 0 failures); children CPU 816.7 s (within 1080 s budget, Q-S11-4 (a); drop from 1045.0 s cause not measured), peak tree RSS 2597584 kB. Mutants (u5, M1 to M10): 10 of 10 KILLED, 0 SURVIVED, 0 INVALID. OI-10 and OI-14 stated in `program.leaks` and `docs/REPORT-JSON.md`. | DONE (commit pending) |
 | S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)). | |
 | S13 | T3: the FHE compare circuit, the depth bound (F1), the share checks (Q-S1-4 (b), OI-16). | |
 | S14 | T4: the Bristol Fashion circuits for WRK (Q-S1-1 (b)). | |
@@ -857,7 +881,9 @@ Design notes from S7:
   T2 must use the same encoding.
 - OI-9 Committee loss can freeze the system. Recovery needs a clock. Not a
   v1 feature (ratify-lang OI-1).
-- OI-10 The outcome leaks the winner and the price. T5 states it.
+- OI-10 The outcome leaks the winner and the price. Stated in T5 (S11,
+  Q-S11-8 (a), `program` line `"leaks":["OI-10","OI-14"]` and
+  `docs/REPORT-JSON.md`).
 - OI-11 The views hold only up to indistinguishability (P1, Z1 to Z3).
   They stay ASSUMED.
 - OI-12 The facilitator URL, the network and the payTo address are USER
@@ -865,7 +891,8 @@ Design notes from S7:
 - OI-13 The TLS proxy and the deploy are USER steps.
 - OI-14 WRK has no guaranteed output: one corrupt member can abort the T4
   run (Q-S1-1 (b)). An aborted auction is a loss of liveness, not of
-  safety. T5 states it.
+  safety. Stated in T5 (S11, Q-S11-8 (a), `program` line
+  `"leaks":["OI-10","OI-14"]` and `docs/REPORT-JSON.md`).
 - OI-15 The base OT, the OT extension, the garbling hash and the PRF of
   the WRK port are fixed at S14b (a question then). No sibling source.
 - OI-16 The TFHE parameters, the noise bound of a share and the threshold

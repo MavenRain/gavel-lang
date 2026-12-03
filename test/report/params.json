@@ -1,0 +1,4 @@
+{"gavel":1,"kind":"program","laws_assumed":13,"laws_at_target":2,"laws_discharged":10,"laws_external":6,"laws_total":31,"leaks":["OI-10","OI-14"],"logs":0,"outcomes":0,"params":3}
+{"f":1,"g1_margin":2,"g2_margin":0,"g3_margin":1,"gavel":1,"kind":"params","n":4,"name":"pA","release":2,"reserve":1,"rule":"secondPrice","slot":0,"stamp_end":1,"t":3,"ta":3}
+{"f":1,"g1_margin":1,"g2_margin":1,"g3_margin":1,"gavel":1,"kind":"params","n":4,"name":"pB","release":5,"reserve":0,"rule":"firstPrice","slot":1,"stamp_end":2,"t":2,"ta":3}
+{"f":0,"g1_margin":3,"g2_margin":1,"g3_margin":4,"gavel":1,"kind":"params","n":4,"name":"pC","release":1,"reserve":3,"rule":"firstPrice","slot":2,"stamp_end":0,"t":3,"ta":4}

@@ -146,7 +146,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   records across 6 kinds `params`, `amend`, `slash`, `admit`, `release`
   and `outcome`) and the demo D1 to D8 in `test/demo/` (2 bidders using
   the 2 golden Noir proofs, Q-S10-1 to Q-S10-23).
-- The gate (S10): 38 examples, 18 parse refusals, 193 check refusals, 10
+- S11: T5, the JSON report (`docs/REPORT-JSON.md`, Q-S11-1 to Q-S11-8
+  (a)): `langc [--kit] report PROG` (`src/front/report.c`,
+  `src/front/report.h`) over the RFC 8785 (JCS) JSON layer
+  (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`, ported
+  from ratify-lang 08cfe5d), with 5 rows in `test/report/` (4 golden
+  files plus `refused.lang`), `build/reporttool` (`test/reporttool.c`, 3
+  write-error rows) and `build/jsontool` (`test/jsontool.c`, 5 escape
+  rows). Mutants (u5): 10 of 10 KILLED.
+- The gate (S11): 38 examples, 18 parse refusals, 193 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
@@ -154,14 +162,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   differential cases with 0 mismatches, 1568 kernel wasmtime cases with 0
   mismatches, 49 differential and 13 golden T1 rows with 0 mismatches (8
   abi and 7 ir rows), 8 engine rows with 0 mismatches, 15 gaveld rows
-  with 0 mismatches, 8 demo rows with 0 mismatches, 47 differential and
-  7 golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
+  with 0 mismatches, 8 demo rows with 0 mismatches, 5 report rows, 2
+  report write-error rows, 5 JSON escape rows, 47 differential and 7
+  golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module
   passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S11 to S22: the rest of the targets T2 to T5, `gaveld` member mode,
+1. S12 to S22: the rest of the targets T2 to T4, `gaveld` member mode,
    A1 to A7 and the close. S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -169,7 +178,8 @@ pending). The next slice is S9: the Wasm module with the prelude.
    steps of `paramsAt` and `replay`, with the image form
    (`docs/host/README.md`, Entries). S10 adds the own C99 Wasm engine,
    `build/enginetool`, `build/gaveld` in replay mode and the demo D1 to
-   D8 (`docs/host/README.md`, gaveld). S11 comes next.
+   D8 (`docs/host/README.md`, gaveld). S11 adds T5, `langc report`, the
+   RFC 8785 JSON/JCS layer and `docs/REPORT-JSON.md`. S12 comes next.
 
 ## Known limits
 
@@ -229,7 +239,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
   S8a run of 645 s,
   the Wasm and differential section (42 modules, 1910 cases) took 403 s,
   and the crypto oracle (501 rows) took 150 s. The cause of the increase
-  is not known.
+  is not known. Q-S11-4 (a) raises the gate children-CPU budget to 1080 s;
+  the S11 u4 full gate took 816.7 s of children CPU (drop from S10
+  1045.0 s cause not measured), and the S11 report block alone took
+  0.98 s CPU (1.05 s real, 201 MiB max RSS).
 - An open committee passes the check at any size. The T1 entry bounds it
   (OI-26).
 - G3 sets no upper law on ta. A ta above n - f stops the amendments by
@@ -266,15 +279,18 @@ pending). The next slice is S9: the Wasm module with the prelude.
 evaluates core terms. `src/front/front.c` loads the domain, then the
 program. `src/front/lower.c` lowers a checked definition to the IR
 (`src/ir.h`), and `src/wasm.c` writes a Wasm module from the IR.
-`src/main.c` holds the commands.
+`src/front/report.c` collects closed `Params`, `Outcome` and `Log` facts
+and writes RFC 8785 (JCS) JSON Lines through `src/jsonout.c`,
+`host/jsonin.c` and `host/jcs.c`. `src/main.c` holds the commands.
 
 `gen/embed.c` copies `domain/domain.lang` into `build/domain.c` at build
 time, so the domain is part of `build/langc`.
 
 `test/gate.sh` runs the examples and the rows in `test/parse/`,
-`test/check/` and `test/eval/` against their `expect.txt` files, and the
-IR, Wasm and differential rows. `build/notraptool` checks each built Wasm
-module for a trap form.
+`test/check/` and `test/eval/` against their `expect.txt` files, the
+IR, Wasm, differential, engine, `gaveld`, demo and `test/report/` rows,
+plus `build/reporttool` and `build/jsontool`. `build/notraptool` checks
+each built Wasm module for a trap form.
 `test/review.sh` runs the review regressions. `build/fronttool` runs the
 domain regressions and `build/pathtool` the path regressions.
 `make check` also compiles all sources with clang and `-Werror`.

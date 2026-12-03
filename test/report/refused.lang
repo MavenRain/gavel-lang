@@ -1,0 +1,9 @@
+-- S11 report row: refused committee (t + f = 5 > n = 4, REFUSE_CENSOR).
+def s2 : Size := szS (szS sz0)
+def s3 : Size := szS (szS (szS sz0))
+def p0 : Party := party fxKey1
+def p1 : Party := party fxKey2
+def p2 : Party := party fxKey3
+def p3 : Party := party fxKey4
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+def bad : Committee := committee members s3 s2 refl refl

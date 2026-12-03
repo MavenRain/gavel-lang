@@ -9,22 +9,26 @@ TinyCC builds it.
 
 These files make the language and its Wasm target:
 
-- the front end: `src/front/`, `src/ir.h`, `src/target.h` and
+- the front end: `src/front/` (including `report.c`, `report.h`),
+  `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
   `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/`
-- the host engine and `gaveld` (S10): `host/engine.c`, `host/engine.h`,
-  `host/wasmread.c`, `host/wasmread.h` and `host/gaveld.c`
+- the host engine, `gaveld` (S10) and JCS/JSON layer (S11):
+  `host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`,
+  `host/gaveld.c`, `host/jsonin.c`, `host/jsonin.h`, `host/jcs.c` and
+  `host/jcs.h`
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
-  `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
-  `test/notraptool.c` and `test/enginetool.c`
+  `test/report/`, `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
+  `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c` and
+  `test/jsontool.c`
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host docs: `docs/host/README.md`, `docs/host/CAPABILITY.md` and
-  `formers/tcc-wasm.md`
+- the host and report docs: `docs/host/README.md`,
+  `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -37,12 +41,13 @@ make check-clang
 ```
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
-`build/domain.c`. Then it builds `build/langc` and the front, path,
-notrap and crypto tools with `tcc -std=c99 -Wall -Werror`, and builds
-`build/enginetool` and `build/gaveld` with
+`build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
+JCS/JSON layer), `build/reporttool`, `build/jsontool` and the front,
+path, notrap and crypto tools with `tcc -std=c99 -Wall -Werror`, and
+builds `build/enginetool` and `build/gaveld` with
 `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost` (Q-S10-9 (a)). The domain
 is part of `build/langc`. `check-clang` checks all C sources (with
-`-Ihost` for the engine and `gaveld`) with
+`-Ihost` for `langc`, `jsontool`, the engine and `gaveld`) with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
@@ -79,21 +84,25 @@ The compiler enforces these rules:
 build/langc check PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
-build/langc abi PROG
+build/langc abi PROG [--text]
 build/langc build PROG -o OUT [--runtime]
+build/langc report PROG
 ```
 
 - `check` prints `ok`, or refuses the program.
 - `eval` prints the normal form of `NAME`. Each argument is a decimal
   number. An entry has no trap (see "No traps").
 - `ir` prints the first-order IR. It has one `func` for each entry.
-- `abi` prints the name of each entry, one for each line.
+- `abi` prints the ABI (JSON by default, or one entry per line with
+  `--text`).
 - `build` writes the Wasm module to `OUT`. On this target, `--runtime`
   gives the same bytes.
+- `report` checks `PROG` and writes the T5 JSON Lines report in RFC 8785
+  (JCS) form (`docs/REPORT-JSON.md`).
 
-The exit status is 0 for success, 1 for a refused program and 2 for a
-usage or IO error. A diagnostic on stderr has the form
-`langc: CODE: DEF: message`.
+The exit status is 0 for success, 1 for a refused program (or a failed
+write on `report`) and 2 for a usage or IO error. A diagnostic on stderr
+has the form `langc: CODE: DEF: message`.
 
 ## Entries
 
@@ -330,7 +339,8 @@ fits.
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
-lines. `docs/STATUS.md` (Implemented) gives all counts of today:
+lines and the S11 report lines. `docs/STATUS.md` (Implemented) gives all
+counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -353,6 +363,9 @@ lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 | `engine rows: 8 checked, 0 mismatches` | `build/enginetool` matches node on 8 T1 rows (one per T1 entry: 7 D rows plus the `slashT1` G row) |
 | `gaveld rows: 15 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/gaveld/*.want` (4 closed-log cases and 11 malformed cases) |
 | `demo rows: 8 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/demo/D1.want` to `D8.want` |
+| `report rows: 5 checked` | `build/langc report` matches `test/report/*.json` on 4 golden rows and refuses `test/report/refused.lang` with `REFUSE_CENSOR` and 0 stdout bytes |
+| `report write errors: 3 checked` | `build/reporttool` checks `langc report` on `test/report/params.lang` with writable stdout (exit 0), read-only stdout (exit 1), and a closed pipe (exit 1) |
+| `json escapes: 5 checked` | `build/jsontool` checks 5 string escape rows through `out_bytes` and `out_line` against RFC 8785 (JCS) |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

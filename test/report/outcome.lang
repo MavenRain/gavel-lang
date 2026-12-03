@@ -1,0 +1,13 @@
+-- S11 report row: 4 Outcome defs (first price, second price, noSale, tie A4).
+def amt1 : Amount := amSucc amZero
+def amt2 : Amount := amSucc (amSucc amZero)
+def amt3 : Amount := amSucc (amSucc (amSucc amZero))
+def amt4 : Amount := amSucc (amSucc (amSucc (amSucc amZero)))
+def amt5 : Amount := amSucc (amSucc (amSucc (amSucc (amSucc amZero))))
+def amt6 : Amount := amSucc (amSucc (amSucc (amSucc (amSucc (amSucc amZero)))))
+def bids : Bids := bdCons amt2 (bdCons amt5 (bdCons amt3 bdNil))
+def bidsTie : Bids := bdCons amt2 (bdCons amt4 (bdCons amt4 bdNil))
+def outFirst : Outcome := outcome firstPrice amt2 bids
+def outSecond : Outcome := outcome secondPrice amt2 bids
+def outNoSale : Outcome := outcome firstPrice amt6 bids
+def outTie : Outcome := outcome firstPrice amt1 bidsTie
