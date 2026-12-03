@@ -1,0 +1,13 @@
+-- S12 noir refusal: aucA and auca both map to the Noir name AUCA.
+def s1 : Size := szS sz0
+def s2 : Size := szS s1
+def s3 : Size := szS s2
+def amt3 : Amount := amSucc (amSucc (amSucc amZero))
+def p0 : Party := party fxKey1
+def p1 : Party := party fxKey2
+def p2 : Party := party fxKey3
+def p3 : Party := party fxKey4
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+def comA : Committee := committee members s3 s1 refl refl
+def aucA : Params := params firstPrice amt3 comA s3 (slot sz0) (height s1) (height s2) refl refl
+def auca : Params := params secondPrice amt3 comA s3 (slot sz0) (height s1) (height s2) refl refl

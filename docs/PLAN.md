@@ -18,7 +18,21 @@ questions. "design sec N" is section N of `design/DESIGN.md`. Section 14
 lists the questions for the USER. A reading that is not ruled stays a
 recommendation.
 
-Status: S11 DONE (commit pending), S12 NEXT. S11 builds T5, the JSON
+Status: S12 DONE, S13 NEXT. S12 builds T2, the Noir
+relation export (`docs/NOIR-RELATIONS.md`): `langc [--kit] noir PROG`
+(`src/front/noir.c`, `src/front/noir.h`, sharing `report_params` in
+`src/front/report.c`) writes one Noir library module (`lib.nr`,
+ratify-lang `08cfe5d` S13 form) with `RULE_`/`RESERVE_`/`N_`/`T_`
+globals per closed `Params` definition and the three relations `r_elig`,
+`r_outcome` (`bids_cm` 4th public OI-47, `noSale = (0, 0)` OI-44) and
+`r_share` (LWE test defaults OI-16), imported by
+`noir/{elig,outcome,share}` with 6 KAT files from
+`build/cryptotool noirkat DIR`, 5 bytes-only gate rows (u4 full gate
+853.2 s children CPU within the 1080 s budget, S12 block alone 1.29 s
+CPU), 37/37 offline `nargo 1.0.0` tests (outside gate), and u5 mutants
+(C/KAT 10/10 testable KILLED + 2 NOT TESTABLE; Noir 26/27 KILLED, `D10`
+SURVIVED; Q-S12-1 to Q-S12-9 (a)).
+S11 DONE: S11 builds T5, the JSON
 report (`docs/REPORT-JSON.md`): `langc [--kit] report PROG`
 (`src/front/report.c`, `src/front/report.h`) over the RFC 8785 (JCS)
 JSON layer (`src/jsonout.c`, `host/jsonin.c`, `host/jcs.c`, ported from
@@ -321,6 +335,15 @@ the crypto prelude in Wasm).
 | 2026-12-02 | Q-S11-6 "(a) height verdict": `height` h >= 1 has `entry` (`"amend"`, `"slash"` or `"admit"`), `verdict` (`"valid"` or `"invalid"`) and `reason` (the `Reason` ctor name) only when invalid. (USER, S11 s3) |
 | 2026-12-02 | Q-S11-7 "(a) height params": `height` lines carry all `params` keys of `paramsAt h`, without `name` (ratify form). (USER, S11 s3) |
 | 2026-12-02 | Q-S11-8 "(a) program leaks": `program` carries `"leaks":["OI-10","OI-14"]`; the text is in `docs/REPORT-JSON.md`. (USER, S11 s3) |
+| 2026-12-02 | Q-S12-1 "(a) langc [--kit] noir PROG (ratify-lang S13 lib form)": emit one Noir library module (`lib.nr`) to stdout with globals from closed `Params` defs plus relation fns; `REFUSE_NOIR` on name clash or `u32` range overflow; `noir/` packages import it; S8b `test/noir/{elig,elig2,outcome,share}` untouched. (USER, S12 s1) |
+| 2026-12-02 | Q-S12-2 "(a) All 3 relations in S12": `r_elig`, `r_outcome` and `r_share`; `r_share` parameterized over TFHE LWE `N`, `q`, `bnd` with test defaults until S13 fixes OI-16. (USER, S12 s1) |
+| 2026-12-02 | Q-S12-3 "(a) Bytes-only offline gate": gate compares bytes only (goldens, refusal, `lib.nr` equality, IO failure, `cryptotool noirkat` KATs) next to S8b `noir: 4 golden proofs passed` (ratify-lang Q-S13-4 (a)); local `nargo 1.0.0` (check/test/execute/info) and emitter mutants run outside the gate. (USER, S12 s1) |
+| 2026-12-02 | Q-S12-4 "(a) Keep 1080 s budget": keep the 1080 s full-gate children-CPU budget (S11 close 944.7 s); measure the S12 block alone under `/usr/bin/time -l` (< 10 s CPU; measured 1.29 s CPU in s3; full u4 gate 853.2 s CPU in s5; u7 close gate 1113.3 s CPU under two concurrent gates in s7, cause not measured, USER accepted). (USER, S12 s1) |
+| 2026-12-02 | Q-S12-5 "(a) 4th public bids_cm": `r_outcome` binds bids via a hash chain of `(handle_i, amount_i)` seeded by `auc_id` under tag 8; `noir/outcome` exposes 4 publics (`auc_id`, `winner`, `price`, `bids_cm`) while guest `outcomeVrf` keeps 3 publics (recorded as OI-47 per Q-S12-9 (a)); Z4 note added; section 6 claim counts 10/13/2/6 unchanged. (USER, S12 s2) |
+| 2026-12-02 | Q-S12-6 "(a) noSale = winner 0, price 0": `r_outcome` forces `winner = 0, price = 0` when `count = 0` or every bid is below `reserve` (OI-44 note). (USER, S12 s2) |
+| 2026-12-02 | Q-S12-7 "(a) r_share folds all into share_cm": `d = <a, s> + e - k' q` with centered noise `|e| <= bnd` and `k = wrap + 1`; `(auc_id, idx, key_cm, ct_cm, d)` folded into `share_cm`; tags 10 (`share`), 11 (`key`), 12 (`ct`); defaults `LWE_N = 8`, `LWE_Q = 2^32`, `LWE_B = 2^10` (OI-16). (USER, S12 s2) |
+| 2026-12-02 | Q-S12-8 "(a) RULE/RESERVE/N/T globals per Params def": emit `RULE_<P>: u8`, `RESERVE_<P>: u64`, `N_<P>: u32`, `T_<P>: u32` per closed `Params` definition. (USER, S12 s2) |
+| 2026-12-03 | Q-S12-9 "(a) Renumber S12 bids_cm OI to OI-47 and patch comments": `docs/PLAN.md` already has `OI-45` (S8c) and `OI-46` (S10); number the `noir/outcome` 4-public gap `OI-47` in docs and update the comment `OI-45` to `OI-47` in `src/front/noir.c`, `noir/gavel/src/lib.nr`, `test/noir/auction.nr` and `test/noir/none.nr`. (USER, S12 s7) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -511,7 +534,7 @@ discharged.
 | A3 | Under second price, a true bid is a dominant strategy | EXTERNAL | auction-lang theorem (name only) |
 | A4 | Tie-break: equal top bids give the lowest index | DISCHARGED | definition of `outcome` |
 | F1 | FHE exactness for `outcome` | AT TARGET (T3) | a static depth bound for each circuit |
-| Z4 | The T2 relation is the guest relation | AT TARGET (T2) | golden files |
+| Z4 | The T2 relation is the guest relation | AT TARGET (T2) | golden files (`noir/gavel/src/lib.nr` and `test/noir/{auction,none}.nr` from `langc noir`, `noir/{elig,outcome,share}` KATs from `build/cryptotool noirkat DIR`, plus offline `nargo 1.0.0` 37/37 tests; `noir/outcome` has 4 publics vs guest `outcomeVrf` 3, OI-47; Q-S12-1 to Q-S12-9 (a)) |
 | M1 | MPC security and the corruption model | ASSUMED | the WRK proof (Wang, Ranellucci, Katz, CCS 2017): malicious, up to n - 1 corrupt members, abort possible (Q-S1-1 (b)) |
 | M2 | Private, authenticated channels between members | EXTERNAL | the TLS proxy of each member (Q-S1-9 (b)) |
 | M3 | The OS seed is uniform and fresh for each run | ASSUMED | getentropy (Q-S1-10 (a)); the guest takes the seed as a `Seed` of 8 Words and expands it with `sdExpand` (Q-S8c-2); no host entry gives the seed before S14b and S14c (OI-41) |
@@ -537,7 +560,7 @@ TARGET 2 (F1, Z4), EXTERNAL 6 (K5 and E2 are new). Total 31.
 
 ## 7. Refusals
 
-New check codes (Q-S0-28 (a), Q-S1-7 (a), Q-S6-9 (a)): thirteen. Each one gets a `fix`
+New check and export codes (Q-S0-28 (a), Q-S1-7 (a), Q-S6-9 (a), Q-S12-1 (a)): fourteen. Each one gets a `fix`
 hint at A2.
 
 | Code | When | Source |
@@ -555,6 +578,7 @@ hint at A2.
 | `REFUSE_DEADLINE` | A `prOrder` field does not check (the stamp end is not before the release). | Q-S6-9 (a) |
 | `REFUSE_APPROX` | A declaration or a name is an approximate word: `ckks`, `approx`, `approximate`, `float` or `double` (an exact name match). | T3, Q-S8-8 (a) |
 | `REFUSE_WORD` | A guest program names the `Word` type, a `Word` op or a `Word` literal. Only `domain/domain.lang` and `langc --kit` may. | Q-S1-7 (a), Q-S8-3 (a) |
+| `REFUSE_NOIR` | `langc noir` finds two closed `Params` definitions with the same Noir name (`n_char`), or a committee size `n` or threshold `t` outside `u32` (guard). | T2, Q-S12-1 (a) |
 
 ## 8. Route
 
@@ -648,9 +672,16 @@ eligibility witness; the canonical coordinate check.
   under node and wasmtime, plus 4 engine load refusal rows and 8 engine
   vs node rows via `build/enginetool` (one row per T1 entry, Q-S10-5 (a)).
 - T2: the eligibility relation of Alg 2 (statement (root_s, hu, cm);
-  witnesses rho_u, A_u, the Merkle path, tx) and the auction-outcome proof
+  witnesses rho_u, A_u, the Merkle path, tx), the auction-outcome proof
   (Q-S0-9 (a)) and the TFHE share relation (Q-S1-8 (a)), in Noir
-  (Q-S0-10 (a)), with golden files (Z4).
+  (Q-S0-10 (a)), built in S12 (`docs/NOIR-RELATIONS.md`, Q-S12-1 to
+  Q-S12-9 (a)): `langc [--kit] noir PROG` (`src/front/noir.{c,h}`) emits
+  `noir/gavel/src/lib.nr` (`r_elig`, `r_outcome` with 4th public `bids_cm`
+  per OI-47 and `noSale = (0, 0)` per OI-44, `r_share` with LWE test
+  defaults per OI-16, and `RULE_`/`RESERVE_`/`N_`/`T_` globals per closed
+  `Params` def), imported by `noir/{elig,outcome,share}` with 6 KAT files
+  from `build/cryptotool noirkat DIR` and bytes-only gate goldens (Z4;
+  local `nargo 1.0.0` runs outside the gate, Q-S12-3 (a)).
 - T3: the FHE compare circuit for winner and price over encrypted bids
   (Q-S0-11 (a)), with a static depth bound (F1). `REFUSE_APPROX` for CKKS.
   The module checks each decryption share by its Noir proof (Q-S1-4 (b),
@@ -757,8 +788,12 @@ harness. The kit's node differential stays.
   wasmtime (T1).
 - Golden files for T2 to T5. T5 is covered from S11 (`test/report/*.lang`
   and `.json`, 5 rows including `refused.lang`, plus `build/reporttool`
-  3 write-error rows and `build/jsontool` 5 escape rows); T2 to T4 stay
-  for later slices.
+  3 write-error rows and `build/jsontool` 5 escape rows); T2 is covered
+  from S12 (`test/noir/auction.{lang,nr}`, `test/noir/none.{lang,nr}`,
+  `test/noir/refuse/clash.lang`, `noir/gavel/src/lib.nr`, 6 KAT files
+  from `build/cryptotool noirkat DIR` and `noir io`, with offline
+  `nargo 1.0.0` 37/37 tests outside the gate, Q-S12-3 (a)); T3 and T4
+  stay for later slices.
 - x402: a C client against a local `langc serve` and a stub facilitator in
   C.
 - x402 on the test network (Q-S0-25 (b), Q-S1-5 (a), Q-S1-6 (a)): from
@@ -777,7 +812,7 @@ harness. The kit's node differential stays.
 | Source | What | Where |
 |---|---|---|
 | lang-template 5265a2a | the tcc-wasm kit | `hosts/tcc-wasm` |
-| ratify-lang a46d5df, 71f2c22, 796f442, 08cfe5d | a46d5df (S2, Q-S0-14 (a), Q-S2-1 (a)): the Cubical TT kernel, a port of permit-lang 3d47120 without R0, the affine layer and the domain words: `src/front/`, `src/main.c`, `test/fronttool.c`, `test/pathtool.c`, `test/review.sh`, `test/gate.sh`, `domain/domain.lang` and the kernel rows. 71f2c22 (S3): the R0 reading, `REFUSE_PARTIAL`, `src/wasmop.h`, the no-trap Wasm writer, `test/notraptool.c`, the trap row. 796f442: R1, the governance layer, the Wasm engine; not its host-import ABI (Q-S0-13 (b)). 08cfe5d (S10, S11): the Wasm engine (`host/engine.{c,h}`, `host/wasmread.{c,h}`), the RFC 8785 JSON/JCS layer (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`, originally permit-lang), `test/jsontool.c`, `test/reporttool.c` and the `report.c` / `docs/REPORT-JSON.md` pattern | docs/PLAN.md; seed 55310c5 docs/PLAN.md lines 43 to 128; S2 surveyed the kernel; S3 surveys the R0 delta; S10 and S11 port 08cfe5d |
+| ratify-lang a46d5df, 71f2c22, 796f442, 08cfe5d | a46d5df (S2, Q-S0-14 (a), Q-S2-1 (a)): the Cubical TT kernel, a port of permit-lang 3d47120 without R0, the affine layer and the domain words: `src/front/`, `src/main.c`, `test/fronttool.c`, `test/pathtool.c`, `test/review.sh`, `test/gate.sh`, `domain/domain.lang` and the kernel rows. 71f2c22 (S3): the R0 reading, `REFUSE_PARTIAL`, `src/wasmop.h`, the no-trap Wasm writer, `test/notraptool.c`, the trap row. 796f442: R1, the governance layer, the Wasm engine; not its host-import ABI (Q-S0-13 (b)). 08cfe5d (S10, S11, S12): the Wasm engine (`host/engine.{c,h}`, `host/wasmread.{c,h}`), the RFC 8785 JSON/JCS layer (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`, originally permit-lang), `test/jsontool.c`, `test/reporttool.c`, the `report.c` / `docs/REPORT-JSON.md` pattern, and the S13 Noir library-export form (`src/front/noir.{c,h}`, `noir/` lib + bin package layout, bytes-only gate, `docs/NOIR-RELATIONS.md`, Q-S12-1 (a), Q-S12-3 (a)) | docs/PLAN.md; seed 55310c5 docs/PLAN.md lines 43 to 128; S2 surveyed the kernel; S3 surveys the R0 delta; S10 and S11 port 08cfe5d; S12 follows 08cfe5d S13 Noir lib form |
 | sealed-lang 30d4d5f | the eligibility relation, hu, cm, `slashUsr` on chain | SPEC.md |
 | quorum-lang 8d1a113 | `src/crypto` (bn254, elgamal, bgw, dkg): the reference of the guest prelude and a C oracle in the gate (Q-S1-3 (b)) | src/crypto |
 | Wang, Ranellucci, Katz (CCS 2017) | WRK authenticated garbling (Q-S1-1 (b)); no sibling source | the paper |
@@ -807,8 +842,8 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S9b | T1 part 1b: admit, slash, release, authorize and amendCheck as T1 entries (the crypto prelude in Wasm). Built (Q-S9-4 (a), Q-S9-9 (b), Q-S9-10 (a), Q-S9-11 (b), Q-S9b-u2-1 to Q-S9b-u6-5): the C builtins `keccakFC` and `poseidonPermC`; emitted Wasm kernels for `feMulC`, `keccakFC`, `poseidonPermC`, `ptMulC` and `pairCheckC`, with a fixed scratch area (4096 bytes, 65536 bytes in a module with the pairing kernel); the eval Amount limit 256 (eval skips an `ih` that the step does not use); the fixed-slot entry form with the status 1 (a bound or tag guard) and the status 2 (a law fails, `Sum Unit R`); the T1 wrappers `admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1` in `domain/t1.lang`; a closed `Certificate` with more than 1024 entries gives `REFUSE_BOUND` (Q-S9b-u4a-3); a slot entry with a list result writes the count word at byte 64 + 8 * S of the host region (S = the slot words before the out-list slot), then the elements, and the host reads the list only on the status 0 (on the walk status 1 the element words are partly written); an enum or `Sum Unit Unit` slot word at or above its constructor count gives the status 1, tested before the body. Gate GREEN (the CPU of record is 941.6 s, USER s42). Mutants: 40 KILLED, 3 recorded survivors (AM2, DEC8IDX, D4SUM). | DONE |
 | S9c | T1 part 1c: paramsAt and replay (the Log). Built (Q-S9c-1 to Q-S9c-14, O-s1-1 (a)): the step entry form (one T1 call for each log entry; the host keeps the current Params and the slashed Handles between calls), `paramsAtT1` (the Params at height h + 1 from the Params at h and entry h; an amend entry runs `amendCheck`, status 2 on a failure) and `replayT1` (the slash step: the Verdict and the next Handles) in `domain/t1.lang`. The kernel writes a slot result as an image in the layout of its slot parameter (`paramsAtT1`: 16393 words at byte 794864; `replayT1`: 8195 words); `test/run-wasm.mjs` reads it with the call word `mem:B:N`. A program def with a slot parameter and a Sum or non-word family result is a named refusal in the kit modes abi, ir and build (O-s1-1 (a), Q-S9c-12 (a)). The kernel has no log bound (Q-S9c-5 (a), OI-36). Gate GREEN: 51 Wasm modules, 4315 differential cases, 49 differential and 12 golden T1 rows, 47 differential and 7 golden slot rows, all with 0 mismatches (the CPU of record is 736.4 s at load 8 to 42, s20). Mutants (the u6 kit record): 11 of 11 KILLED (P1 to P7, R1 to R4); 6 of them (P3, P5, P6, P7, R3, R4) die only by the IR head row (Q-S9c-16, default (a)). | DONE |
 | S10 | T1 part 2: `gaveld`, the Wasm engine (Q-S0-15), the demo D1 to D8. Built (Q-S10-1 to Q-S10-23): own C99 Wasm engine (`host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`) ported from ratify-lang 08cfe5d with the 4 i64 ops (`I64_AND`, `I64_XOR`, `I64_SHL`, `I64_SHR_U`), 8 MiB module bound and 16384-page (1 GiB) memory bound; `test/enginetool.c` and `build/enginetool` (`$(CC) -O2`, Q-S10-9 (a)); `host/gaveld.c` and `build/gaveld` in replay mode (sparse `B:H,...` groups at absolute bases, 6 kinds `params`, `amend`, `slash`, `admit`, `release` and `outcome`, full memory clear before each call, `ENTRY_MAX` 4096, `LINE_CAP` 2 MiB); `test/engine/`, `test/gaveld/` (4 closed-log and 11 malformed rows), `test/demo/D1` to `D8` (2 bidders, probe plus `demo.py`, Q-S10-19 (a)), and the `slashT1` golden row in `test/ir/t1-rows.txt` (Q-S10-10 (a)). Gate GREEN: 51 Wasm modules, 4315 differential cases, 1568 kernel wasmtime cases, 49 differential and 13 golden T1 rows (8 abi, 7 ir), 4 engine load refusals, 8 engine rows, 15 gaveld rows, 8 demo rows, 47 differential and 7 golden slot rows (17 abi, 6 ir, 2 locals), all with 0 mismatches (the CPU of record is 1045.0 s at load 10 to 12, s17). Mutants (u6): 23 of 26 KILLED, 3 SURVIVED, 0 INVALID (Engine 6/7, gaveld core 11/13, U3/demo 6/6); documented survivors `E5` (`load_word` byte 7), `G3` (`parse_group` upper span tail) and `G6` (`step_amend` `p_img` update) per Q-S10-23 (a). New open item: OI-46. | DONE |
-| S11 | T5: the JSON report, `docs/REPORT-JSON.md`. Built (Q-S11-1 to Q-S11-8 (a)): RFC 8785 (JCS) JSON layer ported from ratify-lang 08cfe5d (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`), `langc [--kit] report PROG` (`src/front/report.{c,h}`, `src/main.c`), `test/report/` (4 golden pairs `empty`, `params`, `outcome`, `log` plus `refused.lang`), `test/reporttool.c` (`build/reporttool`, 2 write-error rows), `test/jsontool.c` (`build/jsontool`, 5 escape rows) and `docs/REPORT-JSON.md`. Gate block (`test/gate.sh:641-681`) alone: 1.05 s real, 0.98 s CPU, 201 MiB RSS (< 10 s, Q-S11-4 (a)). Full u4 gate GREEN on `3afbe9b` (first full gate on committed `host/gaveld.c`): adds `report rows: 5 checked`, `report write errors: 2 checked` and `json escapes: 5 checked` (33 kept lines, 0 failures); children CPU 816.7 s (within 1080 s budget, Q-S11-4 (a); drop from 1045.0 s cause not measured), peak tree RSS 2597584 kB. Mutants (u5, M1 to M10): 10 of 10 KILLED, 0 SURVIVED, 0 INVALID. OI-10 and OI-14 stated in `program.leaks` and `docs/REPORT-JSON.md`. | DONE (commit pending) |
-| S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)). | |
+| S11 | T5: the JSON report, `docs/REPORT-JSON.md`. Built (Q-S11-1 to Q-S11-8 (a)): RFC 8785 (JCS) JSON layer ported from ratify-lang 08cfe5d (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`), `langc [--kit] report PROG` (`src/front/report.{c,h}`, `src/main.c`), `test/report/` (4 golden pairs `empty`, `params`, `outcome`, `log` plus `refused.lang`), `test/reporttool.c` (`build/reporttool`, 2 write-error rows), `test/jsontool.c` (`build/jsontool`, 5 escape rows) and `docs/REPORT-JSON.md`. Gate block (`test/gate.sh:641-681`) alone: 1.05 s real, 0.98 s CPU, 201 MiB RSS (< 10 s, Q-S11-4 (a)). Full u4 gate GREEN on `3afbe9b` (first full gate on committed `host/gaveld.c`): adds `report rows: 5 checked`, `report write errors: 2 checked` and `json escapes: 5 checked` (33 kept lines, 0 failures); children CPU 816.7 s (within 1080 s budget, Q-S11-4 (a); drop from 1045.0 s cause not measured), peak tree RSS 2597584 kB. Mutants (u5, M1 to M10): 10 of 10 KILLED, 0 SURVIVED, 0 INVALID. OI-10 and OI-14 stated in `program.leaks` and `docs/REPORT-JSON.md`. | DONE |
+| S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)), `docs/NOIR-RELATIONS.md`. Built (Q-S12-1 to Q-S12-9 (a)): `langc [--kit] noir PROG` (`src/front/noir.{c,h}`, `src/main.c`, sharing `report_params` in `src/front/report.{c,h}`, ratify-lang `08cfe5d` S13 lib form) emitting `RULE_`/`RESERVE_`/`N_`/`T_` globals per closed `Params` def and `r_elig`, `r_outcome` (`bids_cm` 4th public OI-47, `noSale = (0, 0)` OI-44) and `r_share` (centered `|e| <= bnd`, `k = wrap + 1`, `share_cm`, LWE test defaults OI-16), `REFUSE_NOIR` on name clashes or `u32` overflow; packages `noir/{gavel,elig,outcome,share}`; `build/cryptotool noirkat DIR` (6 KAT files); goldens `test/noir/auction.{lang,nr}`, `none.{lang,nr}`, `refuse/clash.lang`; S8b `test/noir/{elig,elig2,outcome,share}` untouched. Gate block (`test/gate.sh:682-751`) alone (u2): 1.35 s real, 1.29 s CPU, 183 MB max RSS (< 10 s, Q-S12-4 (a)). Offline `nargo 1.0.0` validation (u3, outside gate, Q-S12-3 (a)): 13 steps rc 0, 0 warnings, 36/36 tests (elig 7, outcome 13, share 16), ACIR/Brillig 7595/0, 10226/17, 13336/8 (expression width not measured), peak 248.2 MiB max RSS, 16.458 s wall / 17.360 s nargo CPU, S8b Prover cross-check 0 mismatches. Full u4 gate GREEN on `343e313`: adds `noir rows: 2 checked`, `noir refusals: 1 checked`, `noir package: 1 checked`, `noir io: 1 checked`, `noir kat: 6 checked` (38 kept lines, 0 failures); children CPU 853.2 s (within 1080 s budget, Q-S12-4 (a); S11 close 944.7 s), wall 948.4 s, peak tree RSS 2109984 kB, 0 warnings. Full u7 close gate GREEN (`EXIT 0`, `CMP rc 0` vs `gate-s12-u4-want.txt`, 0 warnings, peak tree RSS 2831696 kB, children CPU 1113.3 s / wall 1368.6 s, +33.3 s over 1080 s under two concurrent gates, cause not measured, USER accepted). Mutants (u5): C/KAT 10/10 testable KILLED, 0 SURVIVED, 2 NOT TESTABLE (`C11`, `C12`); Noir emitter 26/27 KILLED, 1 SURVIVED (`D10` `assert(N <= 65536)` in `noir/gavel/src/lib.nr`, real total 27, `N = 65537` test fit not measured). Review validation: the zero-handle, zero-price sale regression fails before the fix and passes with the fix; 37/37 Noir tests and all 3 witness fixtures pass. New open item: OI-47. | DONE |
 | S13 | T3: the FHE compare circuit, the depth bound (F1), the share checks (Q-S1-4 (b), OI-16). | |
 | S14 | T4: the Bristol Fashion circuits for WRK (Q-S1-1 (b)). | |
 | S14b | T4 part 2: the WRK party program in the module (Q-S1-2 (b)): base OT, OT extension, preprocessing, garbling, evaluation (OI-15). | |
@@ -878,7 +913,10 @@ Design notes from S7:
   S8b fixes the Merkle encoding of the golden eligibility circuit
   (Q-S8b-11 (a), Q-S8b-14 (a)): the hash is hsMsg(tag, x, y), the depth is
   8, and the tags are 3 leaf, 4 node, 5 handle, 6 commitment and 7 secret.
-  T2 must use the same encoding.
+  S12 T2 uses the same `hs_msg` and depth-8 Merkle encoding with tags 3 to
+  7 and adds tags 8 (`TAG_BID`), 10 (`TAG_SHARE`), 11 (`TAG_KEY`) and 12
+  (`TAG_CT`); tag 9 is unused (`docs/NOIR-RELATIONS.md`, Q-S12-5 (a),
+  Q-S12-7 (a)).
 - OI-9 Committee loss can freeze the system. Recovery needs a clock. Not a
   v1 feature (ratify-lang OI-1).
 - OI-10 The outcome leaks the winner and the price. Stated in T5 (S11,
@@ -896,7 +934,10 @@ Design notes from S7:
 - OI-15 The base OT, the OT extension, the garbling hash and the PRF of
   the WRK port are fixed at S14b (a question then). No sibling source.
 - OI-16 The TFHE parameters, the noise bound of a share and the threshold
-  key generation are fixed at S13. The key generation is EXTERNAL.
+  key generation are fixed at S13. The key generation is EXTERNAL. S12
+  parameterizes `r_share` over `N`, `q` and `bnd` and provides test
+  defaults `LWE_N = 8`, `LWE_Q = 2^32` and `LWE_B = 2^10` (Q-S12-2 (a),
+  Q-S12-7 (a), `docs/NOIR-RELATIONS.md`).
 - OI-17 MEASURED in part at S8b (Q-S8b-1 (a)). With the C builtin
   `pairCheckC`, one closed `g16Verify` row takes 0.2 to 0.6 s of CPU time
   under the C99 interpreter. The guest spec of the pairing does not fit
@@ -989,7 +1030,9 @@ Design notes from S7:
   gives no soundness against a person who knows it. The outcome and share
   circuits are stubs (Q-S8b-7 (b)). The generation script and its tools
   are not in the repo. A deploy needs the real circuits and the keys of a
-  real setup.
+  real setup. S12 adds the real T2 Noir relations in
+  `noir/{gavel,elig,outcome,share}` while leaving the S8b test keys and
+  stub circuits in `test/noir/` untouched (Q-S12-1 (a)).
 - OI-40 `sdExpand` gives Words only (Q-S8c-2). There is no sampler of a
   field element or of a bounded number from the stream. A slice that
   needs one must add it.
@@ -1004,7 +1047,9 @@ Design notes from S7:
   changes (2774 check steps against 179066 for
   `test/crypto/chacha.lang`). The gate has no cost rule.
 - OI-44 There is no attestation message for `noSale`. `outcomeAtt` takes
-  an auction, a winner handle and a price, as `outcomeVrf` does.
+  an auction, a winner handle and a price, as `outcomeVrf` does. In S12
+  `r_outcome` encodes `noSale` as `winner = 0` and `price = 0`
+  (Q-S12-6 (a), `docs/NOIR-RELATIONS.md`).
 - OI-45 The check of a closed term `feToMont frMod (hsMsg ...)` calculates
   the hash, and each row of a kit file checks the full file. The def
   `msgOuA` added 47% to the CPU time of each row of
@@ -1017,6 +1062,13 @@ Design notes from S7:
   tag 0 authorize any `Params` change with tag 0 (S10 U3 O1). A later
   slice should bind a hash of `amTo a` in `amendMsg`, which changes the
   guest, the AmA fixtures, `examples/log.lang` and the T1 rows.
+- OI-47 `noir/outcome` exposes 4 public inputs (`auc_id`, `winner`,
+  `price`, `bids_cm`, binding the live bids via a tag-8 Poseidon hash
+  chain seeded by `auc_id`, Q-S12-5 (a)), while guest `outcomeVrf` takes
+  3 publics (`auc_id`, `winner`, `price`). Renumbered from `OI-45` at S12
+  s7 (`Q-S12-9 (a)`) to avoid colliding with S8c `OI-45` and S10 `OI-46`.
+  Kept open until S13 aligns the guest verifier statement
+  (`docs/NOIR-RELATIONS.md`).
 
 ## 14. Questions for the USER (S0)
 

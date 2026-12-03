@@ -1,0 +1,2 @@
+-- S12 noir row: no Params def, so no generated globals.
+def amt1 : Amount := amSucc amZero

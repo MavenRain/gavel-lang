@@ -9,8 +9,8 @@ TinyCC builds it.
 
 These files make the language and its Wasm target:
 
-- the front end: `src/front/` (including `report.c`, `report.h`),
-  `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
+- the front end: `src/front/` (including `report.c`, `report.h`,
+  `noir.c`, `noir.h`), `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
   `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
@@ -21,14 +21,18 @@ These files make the language and its Wasm target:
   `host/jcs.h`
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
-  `test/report/`, `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
-  `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c` and
-  `test/jsontool.c`
+  `test/report/`, `test/noir/`, `test/review.sh`, `test/fronttool.c`,
+  `test/pathtool.c`, `test/notraptool.c`, `test/enginetool.c`,
+  `test/reporttool.c`, `test/jsontool.c` and `test/cryptotool.c`
+- the T2 Noir packages (S12): `noir/gavel/` (the `langc noir` text of
+  `test/noir/auction.lang`), `noir/elig/`, `noir/outcome/` and
+  `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host and report docs: `docs/host/README.md`,
-  `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md` and `formers/tcc-wasm.md`
+- the host, report and Noir docs: `docs/host/README.md`,
+  `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
+  `docs/NOIR-RELATIONS.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -87,6 +91,7 @@ build/langc ir PROG
 build/langc abi PROG [--text]
 build/langc build PROG -o OUT [--runtime]
 build/langc report PROG
+build/langc noir PROG
 ```
 
 - `check` prints `ok`, or refuses the program.
@@ -99,9 +104,13 @@ build/langc report PROG
   gives the same bytes.
 - `report` checks `PROG` and writes the T5 JSON Lines report in RFC 8785
   (JCS) form (`docs/REPORT-JSON.md`).
+- `noir` checks `PROG` and writes the T2 Noir library text: the `Params`
+  globals and the relations `r_elig`, `r_outcome` and `r_share`
+  (`docs/NOIR-RELATIONS.md`). A program that the export cannot name or
+  fit is refused with `REFUSE_NOIR`.
 
 The exit status is 0 for success, 1 for a refused program (or a failed
-write on `report`) and 2 for a usage or IO error. A diagnostic on stderr
+write on `report` or `noir`) and 2 for a usage or IO error. A diagnostic on stderr
 has the form `langc: CODE: DEF: message`.
 
 ## Entries
@@ -339,8 +348,8 @@ fits.
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
-lines and the S11 report lines. `docs/STATUS.md` (Implemented) gives all
-counts of today:
+lines, the S11 report lines and the S12 Noir lines. `docs/STATUS.md`
+(Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -366,6 +375,11 @@ counts of today:
 | `report rows: 5 checked` | `build/langc report` matches `test/report/*.json` on 4 golden rows and refuses `test/report/refused.lang` with `REFUSE_CENSOR` and 0 stdout bytes |
 | `report write errors: 3 checked` | `build/reporttool` checks `langc report` on `test/report/params.lang` with writable stdout (exit 0), read-only stdout (exit 1), and a closed pipe (exit 1) |
 | `json escapes: 5 checked` | `build/jsontool` checks 5 string escape rows through `out_bytes` and `out_line` against RFC 8785 (JCS) |
+| `noir rows: 2 checked` | the `langc noir` text of `test/noir/auction.lang` and `test/noir/none.lang` is `test/noir/auction.nr` and `test/noir/none.nr` |
+| `noir refusals: 1 checked` | `langc noir` refuses `test/noir/refuse/clash.lang` with `REFUSE_NOIR`, exit 1 and 0 stdout bytes |
+| `noir package: 1 checked` | `noir/gavel/src/lib.nr` is the `langc noir` text of `test/noir/auction.lang` |
+| `noir io: 1 checked` | `langc noir` with a closed stdout exits 1 with an `IO` diagnostic |
+| `noir kat: 6 checked` | `build/cryptotool noirkat DIR` writes the 6 KAT files of `noir/elig/`, `noir/outcome/` and `noir/share/` byte for byte |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

@@ -34,19 +34,6 @@ typedef struct {
 
 typedef struct {
   const char *name;
-  const char *rule;
-  int64_t reserve;
-  int64_t n;
-  int64_t t;
-  int64_t f;
-  int64_t ta;
-  int64_t slot;
-  int64_t stamp_end;
-  int64_t release;
-} ParamsRec;
-
-typedef struct {
-  const char *name;
   int sale;
   int64_t winner;
   int64_t price;
@@ -414,6 +401,41 @@ static int out_log_lines(Machine *m, const LogRec *l, FILE *file) {
   for (h = 0u; ok && h <= l->length; h++)
     ok = out_height_line(m, l->name, h, &l->heights[h], file);
   return ok;
+}
+
+static void collect_param_def(Machine *m, const Ids *ids, uint32_t i, ParamsRec *params, uint32_t *count) {
+  const DefInfo *d = &m->defs[i];
+  const Value *v;
+  ParamsRec *rec;
+  if (d->origin != ORIGIN_PROGRAM || !is_family(d->type, ids->fam_params, 0u))
+    return;
+  rec = &params[*count];
+  m->def = d->name;
+  m->fuel = EVAL_FUEL_STEPS;
+  v = def_value(m, i);
+  rec->name = d->name;
+  *count += dec_params(m, ids, v, rec) ? 1u : 0u;
+}
+
+int report_params(Machine *m, ParamsRec **out, uint32_t *count) {
+  Ids ids;
+  size_t cap = (size_t)m->def_count + 1u;
+  ParamsRec *params;
+  uint32_t i;
+  uint32_t n = 0u;
+  if (!find_ids(m, &ids))
+    return 0;
+  params = arena_alloc(m->arena, cap * sizeof *params);
+  if (params == NULL)
+    return diag_fail(m->diag, "OOM", "report", "out of memory");
+  for (i = 0u; i < m->def_count && !m->diag->set; i++)
+    collect_param_def(m, &ids, i, params, &n);
+  m->def = "report";
+  if (m->diag->set)
+    return 0;
+  *out = params;
+  *count = n;
+  return 1;
 }
 
 int report_program(Machine *m, FILE *file) {

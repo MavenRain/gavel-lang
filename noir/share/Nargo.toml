@@ -1,0 +1,7 @@
+[package]
+name = "share"
+type = "bin"
+compiler_version = ">=1.0.0"
+
+[dependencies]
+gavel = { path = "../gavel" }

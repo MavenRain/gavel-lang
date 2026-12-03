@@ -679,6 +679,76 @@ fi
 if ! build/jsontool; then
   fail=$((fail + 1))
 fi
+# The T2 Noir export (S12 u2, Q-S12-1..8 (a)): test/noir/NAME.nr is the
+# `langc noir` text of test/noir/NAME.lang (guest mode), test/noir/refuse/*.lang
+# exits 1 with 0 stdout bytes and REFUSE_NOIR, noir/gavel/src/lib.nr matches
+# test/noir/auction.lang, closed stdout exits 1 with IO, and `cryptotool
+# noirkat` reproduces the 6 KAT files under noir/{elig,outcome,share}.
+nrows=0
+for want in $(printf '%s\n' test/noir/*.nr | LC_ALL=C sort); do
+  nrows=$((nrows + 1))
+  name=$(basename "$want" .nr)
+  status=0
+  build/langc noir "test/noir/$name.lang" >"$tmp/nr.out" 2>"$tmp/nr.err" || status=$?
+  if [ "$status" -ne 0 ] || [ -s "$tmp/nr.err" ]; then
+    echo "FAIL noir row $name: exit $status $(head -n 1 "$tmp/nr.err" | cut -c1-120)"
+    fail=$((fail + 1))
+  elif ! cmp -s "$want" "$tmp/nr.out"; then
+    echo "FAIL noir row $name: the text is not $want: $(cmp "$want" "$tmp/nr.out" 2>&1 | cut -c1-120)"
+    fail=$((fail + 1))
+  fi
+done
+[ "$nrows" -eq 2 ] || { echo "FAIL noir rows: $nrows rows, want 2"; fail=$((fail + 1)); }
+echo "noir rows: $nrows checked"
+nrefs=0
+for src in $(printf '%s\n' test/noir/refuse/*.lang | LC_ALL=C sort); do
+  nrefs=$((nrefs + 1))
+  name=$(basename "$src" .lang)
+  status=0
+  build/langc noir "$src" >"$tmp/nrf.out" 2>"$tmp/nrf.err" || status=$?
+  first=$(head -n 1 "$tmp/nrf.err")
+  case "$status:$(test -s "$tmp/nrf.out" && echo nonempty || echo empty):$first" in
+    '1:empty:langc: REFUSE_NOIR: '*) ;;
+    *) echo "FAIL noir refusal $name: exit $status $(wc -c <"$tmp/nrf.out") bytes: $first"; fail=$((fail + 1)) ;;
+  esac
+done
+[ "$nrefs" -eq 1 ] || { echo "FAIL noir refusals: $nrefs rows, want 1"; fail=$((fail + 1)); }
+echo "noir refusals: $nrefs checked"
+status=0
+build/langc noir test/noir/auction.lang >"$tmp/np.out" 2>"$tmp/np.err" || status=$?
+if [ "$status" -ne 0 ] || [ -s "$tmp/np.err" ]; then
+  echo "FAIL noir package: exit $status $(head -n 1 "$tmp/np.err" | cut -c1-120)"
+  fail=$((fail + 1))
+elif ! cmp -s noir/gavel/src/lib.nr "$tmp/np.out"; then
+  echo "FAIL noir package: noir/gavel/src/lib.nr differs: $(cmp noir/gavel/src/lib.nr "$tmp/np.out" 2>&1 | cut -c1-120)"
+  fail=$((fail + 1))
+fi
+echo "noir package: 1 checked"
+status=0
+build/langc noir test/noir/auction.lang >&- 2>"$tmp/nio.err" || status=$?
+first=$(head -n 1 "$tmp/nio.err")
+case "$status:$first" in
+  '1:langc: IO: '*) ;;
+  *) echo "FAIL noir io: exit $status: $first"; fail=$((fail + 1)) ;;
+esac
+echo "noir io: 1 checked"
+mkdir -p "$tmp/nk/elig/src" "$tmp/nk/outcome/src" "$tmp/nk/share/src"
+status=0
+build/cryptotool noirkat "$tmp/nk" >"$tmp/nk.out" 2>"$tmp/nk.err" || status=$?
+if [ "$status" -ne 0 ] || [ -s "$tmp/nk.out" ] || [ -s "$tmp/nk.err" ]; then
+  echo "FAIL noir kat: cryptotool exit $status $(head -n 1 "$tmp/nk.err" | cut -c1-120)"
+  fail=$((fail + 1))
+fi
+nkats=0
+for rel in elig/Prover.toml elig/src/kat.nr outcome/Prover.toml outcome/src/kat.nr share/Prover.toml share/src/kat.nr; do
+  nkats=$((nkats + 1))
+  if ! cmp -s "noir/$rel" "$tmp/nk/$rel"; then
+    echo "FAIL noir kat $rel: $(cmp "noir/$rel" "$tmp/nk/$rel" 2>&1 | cut -c1-120)"
+    fail=$((fail + 1))
+  fi
+done
+[ "$nkats" -eq 6 ] || { echo "FAIL noir kat: $nkats files, want 6"; fail=$((fail + 1)); }
+echo "noir kat: $nkats checked"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
@@ -771,6 +841,9 @@ build/langc 2>/dev/null || status=$?
 status=0
 build/langc --kit 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL usage --kit: want exit 2, got $status"; fail=$((fail + 1)); }
+status=0
+build/langc noir 2>/dev/null || status=$?
+[ "$status" -eq 2 ] || { echo "FAIL usage noir: want exit 2, got $status"; fail=$((fail + 1)); }
 status=0
 build/langc check "$tmp/missing.lang" 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL missing file: want exit 2, got $status"; fail=$((fail + 1)); }

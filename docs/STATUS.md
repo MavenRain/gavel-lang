@@ -154,7 +154,20 @@ pending). The next slice is S9: the Wasm module with the prelude.
   files plus `refused.lang`), `build/reporttool` (`test/reporttool.c`, 3
   write-error rows) and `build/jsontool` (`test/jsontool.c`, 5 escape
   rows). Mutants (u5): 10 of 10 KILLED.
-- The gate (S11): 38 examples, 18 parse refusals, 193 check refusals, 10
+- S12: T2, the Noir relation export (`docs/NOIR-RELATIONS.md`, Q-S12-1 to
+  Q-S12-9 (a)): `langc [--kit] noir PROG` (`src/front/noir.c`,
+  `src/front/noir.h`, sharing `report_params` in `src/front/report.c`)
+  writes one Noir library module (`lib.nr`, ratify-lang `08cfe5d` S13
+  form) with `RULE_`/`RESERVE_`/`N_`/`T_` globals per closed `Params`
+  definition and `r_elig`, `r_outcome` (`bids_cm` 4th public OI-47,
+  `noSale = (0, 0)` OI-44) and `r_share` (LWE test defaults OI-16),
+  `REFUSE_NOIR` on name clashes or `u32` range overflow, four packages
+  under `noir/{gavel,elig,outcome,share}` (37 offline `nargo 1.0.0`
+  tests, 0 warnings), `build/cryptotool noirkat DIR` (6 KAT files), and
+  5 bytes-only gate rows (`test/noir/`). Mutants (u5): C/KAT 10/10
+  testable KILLED + 2 NOT TESTABLE (`C11`, `C12`); Noir emitter 26/27
+  KILLED, 1 SURVIVED (`D10` `assert(N <= 65536)` in `lib.nr`).
+- The gate (S12): 38 examples, 18 parse refusals, 193 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
@@ -162,15 +175,16 @@ pending). The next slice is S9: the Wasm module with the prelude.
   differential cases with 0 mismatches, 1568 kernel wasmtime cases with 0
   mismatches, 49 differential and 13 golden T1 rows with 0 mismatches (8
   abi and 7 ir rows), 8 engine rows with 0 mismatches, 15 gaveld rows
-  with 0 mismatches, 8 demo rows with 0 mismatches, 5 report rows, 2
-  report write-error rows, 5 JSON escape rows, 47 differential and 7
-  golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
-  the review, domain and path regressions. Each differential module
-  passes `build/notraptool`.
+  with 0 mismatches, 8 demo rows with 0 mismatches, 5 report rows, 3
+  report write-error rows, 5 JSON escape rows, 2 noir rows, 1 noir
+  refusal, 1 noir package row, 1 noir io row, 6 noir kat rows, 47
+  differential and 7 golden slot rows with 0 mismatches (17 abi, 6 ir and
+  2 locals rows); the review, domain and path regressions. Each
+  differential module passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S12 to S22: the rest of the targets T2 to T4, `gaveld` member mode,
+1. S13 to S22: the rest of the targets T3 to T4, `gaveld` member mode,
    A1 to A7 and the close. S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -179,7 +193,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    (`docs/host/README.md`, Entries). S10 adds the own C99 Wasm engine,
    `build/enginetool`, `build/gaveld` in replay mode and the demo D1 to
    D8 (`docs/host/README.md`, gaveld). S11 adds T5, `langc report`, the
-   RFC 8785 JSON/JCS layer and `docs/REPORT-JSON.md`. S12 comes next.
+   RFC 8785 JSON/JCS layer and `docs/REPORT-JSON.md`. S12 adds T2,
+   `langc noir`, the `noir/` packages, `cryptotool noirkat` and
+   `docs/NOIR-RELATIONS.md`. S13 comes next.
 
 ## Known limits
 
@@ -242,7 +258,13 @@ pending). The next slice is S9: the Wasm module with the prelude.
   is not known. Q-S11-4 (a) raises the gate children-CPU budget to 1080 s;
   the S11 u4 full gate took 816.7 s of children CPU (drop from S10
   1045.0 s cause not measured), and the S11 report block alone took
-  0.98 s CPU (1.05 s real, 201 MiB max RSS).
+  0.98 s CPU (1.05 s real, 201 MiB max RSS). Q-S12-4 (a) keeps the
+  1080 s budget; the S12 u4 full gate took 853.2 s of children CPU
+  (948.4 s wall, 2109984 kB peak tree RSS), the S12 u7 close gate took
+  1113.3 s of children CPU (1368.6 s wall, 2831696 kB peak tree RSS,
+  +33.3 s over 1080 s while two other repo gates ran; cause not measured;
+  USER accepted), and the S12 Noir block alone took 1.29 s CPU (1.35 s
+  real, 183 MB max RSS).
 - An open committee passes the check at any size. The T1 entry bounds it
   (OI-26).
 - G3 sets no upper law on ta. A ta above n - f stops the amendments by
@@ -281,15 +303,19 @@ program. `src/front/lower.c` lowers a checked definition to the IR
 (`src/ir.h`), and `src/wasm.c` writes a Wasm module from the IR.
 `src/front/report.c` collects closed `Params`, `Outcome` and `Log` facts
 and writes RFC 8785 (JCS) JSON Lines through `src/jsonout.c`,
-`host/jsonin.c` and `host/jcs.c`. `src/main.c` holds the commands.
+`host/jsonin.c` and `host/jcs.c`. `src/front/noir.c` exports closed
+`Params` globals and the T2 Noir relations `r_elig`, `r_outcome` and
+`r_share` using `report_params` in `src/front/report.c`. `src/main.c`
+holds the commands.
 
 `gen/embed.c` copies `domain/domain.lang` into `build/domain.c` at build
 time, so the domain is part of `build/langc`.
 
 `test/gate.sh` runs the examples and the rows in `test/parse/`,
 `test/check/` and `test/eval/` against their `expect.txt` files, the
-IR, Wasm, differential, engine, `gaveld`, demo and `test/report/` rows,
-plus `build/reporttool` and `build/jsontool`. `build/notraptool` checks
+IR, Wasm, differential, engine, `gaveld`, demo, `test/report/` and
+`test/noir/` rows, plus `build/reporttool`, `build/jsontool` and
+`build/cryptotool noirkat`. `build/notraptool` checks
 each built Wasm module for a trap form.
 `test/review.sh` runs the review regressions. `build/fronttool` runs the
 domain regressions and `build/pathtool` the path regressions.

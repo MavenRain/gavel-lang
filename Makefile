@@ -11,7 +11,7 @@ TARGET = src/wasm.c
 # The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
 # (a copy of permit-lang). src/front/report.c writes the report lines.
 JSON = src/jsonout.c host/jsonin.c host/jcs.c
-REPORT = src/front/report.c $(JSON)
+REPORT = src/front/report.c src/front/noir.c $(JSON)
 SRC = src/main.c $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
