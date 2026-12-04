@@ -1,0 +1,2 @@
+-- S14 bristol refusal: no closed Params def (REFUSE_BRISTOL).
+def amt1 : Amount := amSucc amZero

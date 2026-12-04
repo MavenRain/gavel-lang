@@ -1,0 +1,8 @@
+-- S14 bristol row: single Params def p1, reserve 1, n = 1, t = 1, f = 0, ta = 1.
+def s1 : Size := szS sz0
+def s2 : Size := szS s1
+def amt1 : Amount := amSucc amZero
+def p0 : Party := party fxKey1
+def members : Members := mbCons p0 mbNil
+def com1 : Committee := committee members s1 sz0 refl refl
+def p1 : Params := params firstPrice amt1 com1 s1 (slot sz0) (height s1) (height s2) refl refl

@@ -832,6 +832,115 @@ for spec in \
 done
 [ "$shrows" -eq 5 ] || { echo "FAIL share checks: $shrows rows, want 5"; fail=$((fail + 1)); }
 echo "share checks: $shrows checked, $shbad mismatches"
+# The T4 Bristol Fashion export and clear Boolean simulator (S14 u2,
+# Q-S14-1..4): 16 text goldens, 5 REFUSE_BRISTOL refusals, closed stdout IO,
+# and build/bristoltool strict parse + exhaustive simulation (inputs <= 12).
+brows=0
+for spec in \
+  "auction-fp|test/bristol/auction.lang|--params fp" \
+  "auction-sp|test/bristol/auction.lang|--params sp" \
+  "zero-fp|test/bristol/zero.lang|--params fp" \
+  "zero-sp|test/bristol/zero.lang|--params sp" \
+  "small2-fp|test/bristol/small.lang|--params fp --bids 2 --bits 4" \
+  "small2-sp|test/bristol/small.lang|--params sp --bids 2 --bits 4" \
+  "small3-fp|test/bristol/small.lang|--params fp --bids 3 --bits 3" \
+  "small3-sp|test/bristol/small.lang|--params sp --bids 3 --bits 3" \
+  "small2z-fp|test/bristol/zero.lang|--params fp --bids 2 --bits 3" \
+  "small2z-sp|test/bristol/zero.lang|--params sp --bids 2 --bits 3" \
+  "resmax-sp|test/bristol/small.lang|--params sp --bids 2 --bits 2" \
+  "single-fp|test/bristol/single.lang|--bids 2 --bits 2" \
+  "tally4|test/bristol/auction.lang|--kind tally --params fp" \
+  "tally7|test/bristol/small.lang|--kind tally --params fp" \
+  "tally1|test/bristol/single.lang|--kind tally" \
+  "tally-frozen|test/bristol/frozen.lang|--kind tally"; do
+  brows=$((brows + 1))
+  bname=${spec%%|*}
+  brest=${spec#*|}
+  bsrc=${brest%%|*}
+  bflags=${brest#*|}
+  status=0
+  build/langc bristol "$bsrc" $bflags >"$tmp/bristol.out" 2>"$tmp/bristol.err" || status=$?
+  if [ "$status" -ne 0 ] || [ -s "$tmp/bristol.err" ]; then
+    echo "FAIL bristol row $bname: exit $status $(head -n 1 "$tmp/bristol.err" | cut -c1-120)"
+    fail=$((fail + 1))
+  elif ! cmp -s "test/bristol/$bname.txt" "$tmp/bristol.out"; then
+    echo "FAIL bristol row $bname: differs from test/bristol/$bname.txt: $(cmp "test/bristol/$bname.txt" "$tmp/bristol.out" 2>&1 | cut -c1-120)"
+    fail=$((fail + 1))
+  fi
+done
+[ "$brows" -eq 16 ] || { echo "FAIL bristol rows: $brows rows, want 16"; fail=$((fail + 1)); }
+echo "bristol rows: $brows checked"
+brefs=0
+for spec in \
+  "none|test/bristol/none.lang|" \
+  "ambig|test/bristol/auction.lang|" \
+  "missing|test/bristol/auction.lang|--params nope" \
+  "resbig|test/bristol/refuse/resbig.lang|--bits 2" \
+  "gatecap|test/bristol/auction.lang|--params fp --bids 1024 --bits 64"; do
+  brefs=$((brefs + 1))
+  bname=${spec%%|*}
+  brest=${spec#*|}
+  bsrc=${brest%%|*}
+  bflags=${brest#*|}
+  status=0
+  build/langc bristol "$bsrc" $bflags >"$tmp/bfref.out" 2>"$tmp/bfref.err" || status=$?
+  first=$(head -n 1 "$tmp/bfref.err")
+  case "$status:$(test -s "$tmp/bfref.out" && echo nonempty || echo empty):$first" in
+    '1:empty:langc: REFUSE_BRISTOL: '*) ;;
+    *) echo "FAIL bristol refusal $bname: exit $status $(wc -c <"$tmp/bfref.out") bytes: $first"; fail=$((fail + 1)) ;;
+  esac
+done
+[ "$brefs" -eq 5 ] || { echo "FAIL bristol refusals: $brefs rows, want 5"; fail=$((fail + 1)); }
+echo "bristol refusals: $brefs checked"
+status=0
+build/langc bristol test/bristol/single.lang >&- 2>"$tmp/bfio.err" || status=$?
+first=$(head -n 1 "$tmp/bfio.err")
+case "$status:$first" in
+  '1:langc: IO: '*) ;;
+  *) echo "FAIL bristol io: exit $status: $first"; fail=$((fail + 1)) ;;
+esac
+echo "bristol io: 1 checked"
+bsims=0
+bvecs=0
+bbad=0
+for spec in \
+  "auction-fp|auction firstPrice 3 8 16" \
+  "auction-sp|auction secondPrice 3 8 16" \
+  "zero-fp|auction firstPrice 0 8 16" \
+  "zero-sp|auction secondPrice 0 8 16" \
+  "small2-fp|auction firstPrice 3 2 4" \
+  "small2-sp|auction secondPrice 3 2 4" \
+  "small3-fp|auction firstPrice 3 3 3" \
+  "small3-sp|auction secondPrice 3 3 3" \
+  "small2z-fp|auction firstPrice 0 2 3" \
+  "small2z-sp|auction secondPrice 0 2 3" \
+  "resmax-sp|auction secondPrice 3 2 2" \
+  "single-fp|auction firstPrice 1 2 2" \
+  "tally4|tally 4 3" \
+  "tally7|tally 7 5" \
+  "tally1|tally 1 1" \
+  "tally-frozen|tally 4 5"; do
+  bsims=$((bsims + 1))
+  bname=${spec%%|*}
+  bargs=${spec#*|}
+  status=0
+  bsim=$(build/bristoltool $bargs "test/bristol/$bname.txt" 2>"$tmp/bsim.err") || status=$?
+  case "$status:$(test -s "$tmp/bsim.err" && echo nonempty || echo empty):$bsim" in
+    '0:empty:bristol ok: '*' vectors='*' mismatches=0')
+      bv=${bsim#* vectors=}
+      bv=${bv%% *}
+      bvecs=$((bvecs + bv))
+      ;;
+    *)
+      echo "FAIL bristol sim $bname: exit $status: $bsim $(head -n 1 "$tmp/bsim.err" | cut -c1-120)"
+      bbad=$((bbad + 1))
+      fail=$((fail + 1))
+      ;;
+  esac
+done
+[ "$bsims" -eq 16 ] || { echo "FAIL bristol sim count: $bsims, want 16"; fail=$((fail + 1)); }
+[ "$bvecs" -eq 11042 ] || { echo "FAIL bristol sim vectors: $bvecs, want 11042"; fail=$((fail + 1)); }
+echo "bristol sim: $bsims circuits, $bvecs vectors, $bbad mismatches"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
@@ -933,7 +1042,18 @@ for uargs in \
   "tfhe test/tfhe/auction.lang --bids 1025" \
   "tfhe test/tfhe/auction.lang --bits 0" \
   "tfhe test/tfhe/auction.lang --bits 65" \
-  "tfhe test/tfhe/auction.lang --unknown"; do
+  "tfhe test/tfhe/auction.lang --unknown" \
+  "bristol" \
+  "bristol test/bristol/single.lang --kind bogus" \
+  "bristol test/bristol/single.lang --kind tally --bids 4" \
+  "bristol test/bristol/single.lang --kind tally --bits 8" \
+  "bristol test/bristol/single.lang --bids 1" \
+  "bristol test/bristol/single.lang --bids 1025" \
+  "bristol test/bristol/single.lang --bits 0" \
+  "bristol test/bristol/single.lang --bits 65" \
+  "bristol test/bristol/single.lang --params" \
+  "bristol test/bristol/single.lang --params --unknown" \
+  "bristol test/bristol/single.lang --unknown"; do
   status=0
   build/langc $uargs 2>/dev/null || status=$?
   [ "$status" -eq 2 ] || { echo "FAIL usage $uargs: want exit 2, got $status"; fail=$((fail + 1)); }

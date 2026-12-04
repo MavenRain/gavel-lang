@@ -186,7 +186,25 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `test/gate.sh` t1 node batches switch from `--liftoff --no-wasm-tier-up`
   to `--no-liftoff` (u4c Option (b) ruling, superseding S9b D-u5-3).
   Mutants (u5): 30 of 30 KILLED, 0 SURVIVED.
-- The gate (S13): 38 examples, 18 parse refusals, 194 check refusals, 10
+- S14: T4, the Bristol Fashion Boolean circuit export for WRK
+  (`docs/BRISTOL-CIRCUIT.md`, Q-S14-1 to Q-S14-6): `langc [--kit] bristol
+  PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]`
+  (`src/front/bristol.c`, `src/front/bristol.h`, `src/main.c`) emits KU
+  Leuven Bristol Fashion `{AND, XOR, INV}` circuits for auction
+  winner-and-price (T3 semantics, 1-AND-per-bit Kolesnikov-Schneider
+  comparator and Free-XOR mux, A4 tie-break, `secondPrice` reserve floor)
+  and governance amendment tally (`(n - hw(n))`-AND column-compression
+  popcount for `sum >= ta`, `ta > n` single constant-0 gate), with lazy
+  `zero = XOR(0, 0)` tail alignment and `REFUSE_BRISTOL` before stdout;
+  `build/bristoltool` (`test/bristoltool.c`) runs strict format/DAG
+  verification on all circuits plus 64-way bit-parallel exhaustive clear
+  simulation when `inputs <= 12` (`Q-S14-4 (b)`, 16 goldens under
+  `test/bristol/`: 7272 gates, 2829 ANDs, 11042 vectors, 150992 bytes, 0
+  mismatches; u3 T3 vs T4 vs Python oracle 10880 exhaustive vectors, 0
+  mismatches). Mutants (u5): 34 of 35 KILLED, 1 SURVIVED (`V4` weakened
+  `parse_gate_2in` DAG rejection guard, deliberate test gap under
+  `Q-S14-4 (b)` no negative parser rows).
+- The gate (S14): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
@@ -198,14 +216,17 @@ pending). The next slice is S9: the Wasm module with the prelude.
   report write-error rows, 5 JSON escape rows, 2 noir rows, 1 noir
   refusal, 1 noir package row, 1 noir io row, 6 noir kat rows, 5 tfhe
   rows, 2 tfhe refusals, 1 tfhe io row, 8 tfhe sim circuits (12564 vectors,
-  0 mismatches), 5 share checks with 0 mismatches, 47 differential and 7
+  0 mismatches), 5 share checks with 0 mismatches, 16 bristol rows, 5
+  bristol refusals, 1 bristol io row, 16 bristol sim circuits (11042
+  vectors, 0 mismatches), 47 differential and 7
   golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
   `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S14 to S22: target T4, `gaveld` member mode, A1 to A7 and the close.
+1. S14b to S22: WRK party program, `gaveld` member mode, A1 to A7 and the
+   close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -219,7 +240,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    `docs/NOIR-RELATIONS.md`. S13 adds T3, `langc tfhe`, `build/tfhetool`,
    the pinned CGGI 128-bit parameters (`OI-16` closed), decryption share
    checks (`checkShares`, `shareVrfT1`, `gaveld` `share`) and
-   `docs/TFHE-CIRCUIT.md`. S14 comes next.
+   `docs/TFHE-CIRCUIT.md`. S14 adds T4 circuit export, `langc bristol`,
+   `build/bristoltool`, 16 goldens and `docs/BRISTOL-CIRCUIT.md`. S14b
+   comes next.
 
 ## Known limits
 
@@ -296,7 +319,17 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `t1a`, 1.38 GiB `t1r`); the S13 u4 full gate took 774.1 s of children
   CPU (801.1 s wall, 1963536 kB peak tree RSS, within 1080 s budget),
   and the S13 u7 close gate took 832.8 s of children CPU (923.6 s wall,
-  1865664 kB peak tree RSS, CMP rc 0 against the u4 kept lines).
+  1865664 kB peak tree RSS, CMP rc 0 against the u4 kept lines). At S14,
+  the S14 block + usage solo took 2.51 s CPU (2.66 s real, 175.6 MiB peak
+  RSS), and the S14 u4 full gate took 975.3 s of children CPU (1080.2 s
+  wall, 1279824 KiB peak tree RSS, 47 kept lines, within 1080 s budget),
+  and the S14 u7 close gate took 771.8 s of children CPU (799.0 s wall,
+  1944528 kB peak tree RSS, CMP rc 0 against the u4 kept lines).
+- In S14 u3 tally scaling under `langc --kit bristol` (`t = 1, f = 0,
+  ta = n / 2 + 1`, distinct `fe` keys), `n = 256` succeeded in 0.633 s CPU
+  (574.0 MiB RSS, 1271 gates), while `n = 512` and `n = 1024` exited 1
+  with `langc: OOM: com: the arena limit is reached` (which allocation
+  fills the arena is not measured). This limit is `OI-48` (Q-S14-8 (a)).
 - An open committee passes the check at any size. The T1 entry bounds it
   (OI-26).
 - G3 sets no upper law on ta. A ta above n - f stops the amendments by
@@ -312,8 +345,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `g16Verify` uses `pairCheckC` (OI-38). No gate row runs the pairing in
   Wasm (OI-17).
 - `Sealed` is the clear denotation of the ciphertext and the shares until
-  S14 (OI-31; S13 adds the T3 TFHE compare circuit and decryption share
-  checks).
+  S14b (OI-31; S13 adds the T3 TFHE compare circuit and decryption share
+  checks, S14 adds the T4 Bristol Fashion circuits, and S14b adds the
+  in-module WRK party program and share types).
 - A release is outside the Log (OI-35). The Log and `Verdicts` have no
   bound; only `Ballots` has one. The T1 step entries take no log list,
   so no T1 entry bounds the log (OI-36).
@@ -341,7 +375,8 @@ and writes RFC 8785 (JCS) JSON Lines through `src/jsonout.c`,
 relations `r_elig`, `r_outcome` and `r_share` using `report_params` in
 `src/front/report.c`. `src/front/tfhe.c` exports T3 TFHE Boolean compare
 circuits with static F1 depth bounds and pinned CGGI parameters in RFC
-8785 (JCS) JSON Lines. `src/main.c` holds the commands.
+8785 (JCS) JSON Lines. `src/front/bristol.c` exports T4 Free-XOR Bristol
+Fashion auction and amendment-tally circuits. `src/main.c` holds the commands.
 
 `gen/embed.c` copies `domain/domain.lang` into `build/domain.c` at build
 time, so the domain is part of `build/langc`.
@@ -349,9 +384,10 @@ time, so the domain is part of `build/langc`.
 `test/gate.sh` runs the examples and the rows in `test/parse/`,
 `test/check/` and `test/eval/` against their `expect.txt` files, the
 IR, Wasm, differential, engine, `gaveld`, demo, `test/report/`,
-`test/noir/`, `test/tfhe/` and `test/crypto/share-check.lang` rows, plus
-`build/reporttool`, `build/jsontool`, `build/cryptotool noirkat` and
-`build/tfhetool`. `build/notraptool` checks
+`test/noir/`, `test/tfhe/`, `test/bristol/` and
+`test/crypto/share-check.lang` rows, plus `build/reporttool`,
+`build/jsontool`, `build/cryptotool noirkat`, `build/tfhetool` and
+`build/bristoltool`. `build/notraptool` checks
 each built Wasm module for a trap form.
 `test/review.sh` runs the review regressions. `build/fronttool` runs the
 domain regressions and `build/pathtool` the path regressions.

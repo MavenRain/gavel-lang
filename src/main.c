@@ -10,6 +10,7 @@
 #include "front/noir.h"
 #include "front/report.h"
 #include "front/tfhe.h"
+#include "front/bristol.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -23,6 +24,7 @@ typedef enum {
   CMD_REPORT,
   CMD_NOIR,
   CMD_TFHE,
+  CMD_BRISTOL,
 } Command;
 
 typedef struct {
@@ -36,6 +38,10 @@ typedef struct {
   int json;
   uint32_t tfhe_bids;
   uint32_t tfhe_bits;
+  BristolKind bristol_kind;
+  const char *bristol_params;
+  uint32_t bristol_bids;
+  uint32_t bristol_bits;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
 } Options;
 
@@ -51,6 +57,7 @@ static const struct {
   {"report", CMD_REPORT},
   {"noir", CMD_NOIR},
   {"tfhe", CMD_TFHE},
+  {"bristol", CMD_BRISTOL},
 };
 
 static int usage(FILE *err) {
@@ -62,6 +69,7 @@ static int usage(FILE *err) {
         "       langc [--kit] report PROG\n"
         "       langc [--kit] noir PROG\n"
         "       langc [--kit] tfhe PROG [--bids M] [--bits W]\n"
+        "       langc [--kit] bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n", err);
   return 2;
 }
@@ -145,6 +153,72 @@ static int parse_tfhe_options(int argc, char **argv, Options *opt, Diag *diag) {
   return 1;
 }
 
+typedef struct {
+  int kind;
+  int params;
+  int bids;
+  int bits;
+} BristolSeen;
+
+static int parse_bristol_kind(int argc, char **argv, int *i, int *seen,
+                              Options *opt, Diag *diag) {
+  const char *v;
+  if (*seen)
+    return diag_fail(diag, "USAGE", NULL, "duplicate --kind option");
+  if (*i + 1 >= argc)
+    return diag_fail(diag, "USAGE", NULL, "--kind needs a value");
+  v = argv[*i + 1];
+  if (strcmp(v, "auction") != 0 && strcmp(v, "tally") != 0)
+    return diag_fail(diag, "USAGE", NULL, "--kind must be auction or tally");
+  opt->bristol_kind = strcmp(v, "tally") == 0 ? BRISTOL_TALLY : BRISTOL_AUCTION;
+  *seen = 1;
+  *i += 1;
+  return 1;
+}
+
+static int parse_bristol_params(int argc, char **argv, int *i, int *seen,
+                                Options *opt, Diag *diag) {
+  if (*seen)
+    return diag_fail(diag, "USAGE", NULL, "duplicate --params option");
+  if (*i + 1 >= argc || argv[*i + 1][0] == '\0' || argv[*i + 1][0] == '-')
+    return diag_fail(diag, "USAGE", NULL, "--params needs a name");
+  opt->bristol_params = argv[*i + 1];
+  *seen = 1;
+  *i += 1;
+  return 1;
+}
+
+static int parse_bristol_arg(int argc, char **argv, int *i, Options *opt,
+                             BristolSeen *seen, Diag *diag) {
+  if (strcmp(argv[*i], "--kind") == 0)
+    return parse_bristol_kind(argc, argv, i, &seen->kind, opt, diag);
+  if (strcmp(argv[*i], "--params") == 0)
+    return parse_bristol_params(argc, argv, i, &seen->params, opt, diag);
+  if (strcmp(argv[*i], "--bids") == 0)
+    return parse_tfhe_one(argc, argv, i, &seen->bids, BRISTOL_BIDS_MIN, BRISTOL_BIDS_MAX,
+                          "--bids", &opt->bristol_bids, diag);
+  if (strcmp(argv[*i], "--bits") == 0)
+    return parse_tfhe_one(argc, argv, i, &seen->bits, BRISTOL_BITS_MIN, BRISTOL_BITS_MAX,
+                          "--bits", &opt->bristol_bits, diag);
+  return diag_fail(diag, "USAGE", NULL, "unknown bristol argument '%s'", argv[*i]);
+}
+
+static int parse_bristol_options(int argc, char **argv, Options *opt, Diag *diag) {
+  BristolSeen seen = {0, 0, 0, 0};
+  int i;
+  opt->bristol_kind = BRISTOL_AUCTION;
+  opt->bristol_params = NULL;
+  opt->bristol_bids = BRISTOL_BIDS_DEF;
+  opt->bristol_bits = BRISTOL_BITS_DEF;
+  for (i = 3; i < argc; i++) {
+    if (!parse_bristol_arg(argc, argv, &i, opt, &seen, diag))
+      return 0;
+  }
+  if (opt->bristol_kind == BRISTOL_TALLY && (seen.bids || seen.bits))
+    return diag_fail(diag, "USAGE", NULL, "--bids and --bits are not valid for --kind tally");
+  return 1;
+}
+
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   memset(opt, 0, sizeof *opt);
   if (argc < 3 || !find_command(argv[1], &opt->command)) {
@@ -172,6 +246,8 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       return parse_build_options(argc, argv, opt, diag);
     case CMD_TFHE:
       return parse_tfhe_options(argc, argv, opt, diag);
+    case CMD_BRISTOL:
+      return parse_bristol_options(argc, argv, opt, diag);
   }
   return 0;
 }
@@ -211,6 +287,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_REPORT:
     case CMD_NOIR:
     case CMD_TFHE:
+    case CMD_BRISTOL:
       break;
   }
   out = fopen(opt->out_path, "wb");
@@ -264,6 +341,16 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
       }
 #endif
       return report_tfhe(&machine, opt->tfhe_bids, opt->tfhe_bits, stdout) ? 0 : 1;
+    case CMD_BRISTOL:
+#ifdef SIGPIPE
+      /* Report a closed pipe as an I/O error from the stream. */
+      if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        diag_fail(diag, "IO", "bristol", "cannot ignore SIGPIPE");
+        return 1;
+      }
+#endif
+      return report_bristol(&machine, opt->bristol_kind, opt->bristol_params,
+                            opt->bristol_bids, opt->bristol_bits, stdout) ? 0 : 1;
     case CMD_IR:
     case CMD_ABI:
     case CMD_BUILD:

@@ -1,0 +1,20 @@
+-- S14 bristol row: two Params defs (fp, sp), reserve 3, n = 7, t = 5, f = 2, ta = 5.
+def s1 : Size := szS sz0
+def s2 : Size := szS s1
+def s3 : Size := szS s2
+def s4 : Size := szS s3
+def s5 : Size := szS s4
+def amt3 : Amount := amSucc (amSucc (amSucc amZero))
+def key6 : Pt1 := pt1 (p1X fxKey1) (p1Y fxKey2)
+def key7 : Pt1 := pt1 (p1X fxKey2) (p1Y fxKey1)
+def p0 : Party := party fxKey1
+def p1 : Party := party fxKey2
+def p2 : Party := party fxKey3
+def p3 : Party := party fxKey4
+def p4 : Party := party fxKey5
+def p5 : Party := party key6
+def p6 : Party := party key7
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 (mbCons p4 (mbCons p5 (mbCons p6 mbNil))))))
+def com7 : Committee := committee members s5 s2 refl refl
+def fp : Params := params firstPrice amt3 com7 s5 (slot sz0) (height s1) (height s2) refl refl
+def sp : Params := params secondPrice amt3 com7 s5 (slot sz0) (height s1) (height s2) refl refl

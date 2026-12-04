@@ -344,6 +344,14 @@ the crypto prelude in Wasm).
 | 2026-12-02 | Q-S12-7 "(a) r_share folds all into share_cm": `d = <a, s> + e - k' q` with centered noise `|e| <= bnd` and `k = wrap + 1`; `(auc_id, idx, key_cm, ct_cm, d)` folded into `share_cm`; tags 10 (`share`), 11 (`key`), 12 (`ct`); defaults `LWE_N = 8`, `LWE_Q = 2^32`, `LWE_B = 2^10` (OI-16). (USER, S12 s2) |
 | 2026-12-02 | Q-S12-8 "(a) RULE/RESERVE/N/T globals per Params def": emit `RULE_<P>: u8`, `RESERVE_<P>: u64`, `N_<P>: u32`, `T_<P>: u32` per closed `Params` definition. (USER, S12 s2) |
 | 2026-12-03 | Q-S12-9 "(a) Renumber S12 bids_cm OI to OI-47 and patch comments": `docs/PLAN.md` already has `OI-45` (S8c) and `OI-46` (S10); number the `noir/outcome` 4-public gap `OI-47` in docs and update the comment `OI-45` to `OI-47` in `src/front/noir.c`, `noir/gavel/src/lib.nr`, `test/noir/auction.nr` and `test/noir/none.nr`. (USER, S12 s7) |
+| 2026-12-04 | Q-S14-1 "(a) langc bristol CLI and REFUSE_BRISTOL": `langc [--kit] bristol PROG [--kind auction\|tally] [--params NAME] [--bids M] [--bits W]` writes one Bristol Fashion text circuit to stdout (`auction` default, `M` in `2..1024` default `8`, `W` in `1..64` default `16`; `--bids`/`--bits` exit `2` with `--kind tally`; omitting `--params` succeeds iff `PROG` defines 1 closed `Params`); `REFUSE_BRISTOL` (exit `1`, 0 stdout bytes) on missing/ambiguous `Params`, reserve overflow, invalid `n`/`ta`, or `gate_count > 65536`; section 7 updated with `REFUSE_DEPTH` and `REFUSE_BRISTOL` to 16 codes. (USER, S14 s1) |
+| 2026-12-04 | Q-S14-2 "(a) Standard Bristol Fashion Free-XOR format": KU Leuven 4-line header (`num_gates num_wires`, input widths, output widths, blank line), `{AND, XOR, INV}` only, auction I/O matching T3 wire order (`M` x `W+1` in, `3 1 clog2(M) W` out), tally I/O (`n` x `1` in, `1 1` out for `sum >= ta` with zero count leakage), strict topological wire IDs `inputs + g` with outputs on the final tail wires via lazy `zero = XOR(0, 0)` and free `XOR`/`INV`. (USER, S14 s1) |
+| 2026-12-04 | Q-S14-3 "(a) Dedicated Free-XOR builder in src/front/bristol.{h,c}": share `report_params` and T3 auction semantics (A4 lowest-index tie-break, `noSale = (0, 0, 0)`, `secondPrice = max(sec, reserve)`) without modifying `src/front/tfhe.c`; 1-AND-per-bit Kolesnikov-Schneider comparator, 1-AND-per-bit Free-XOR mux, and `(n - hw(n))`-AND column-compression popcount for tally. (USER, S14 s1) |
+| 2026-12-04 | Q-S14-4 "(b) bristoltool structural + exhaustive (inputs <= 12) only": `build/bristoltool` (`test/bristoltool.c`, `tcc` + `check-clang`) runs strict format/DAG verification on all circuits and 64-way bit-parallel exhaustive simulation only when `inputs <= 12`, with no random/edge generator on large circuits and no negative parser-test rows in `test/gate.sh`. (USER, S14 s1) |
+| 2026-12-04 | Q-S14-5 "(a) Keep OI-47 and OI-31 open in S14": `OI-47` stays open (T4 does not touch guest `outcomeVrf` or S8b test keys `OI-39`); `OI-31` stays open with wording updated from "until S14" to "until S14b" (S14 exports T4 circuits; S14b adds the WRK party program and share types). (USER, S14 s1) |
+| 2026-12-04 | Q-S14-6 "(a) Keep 1080 s budget and 10/13/2/6 claim counts": keep the 1080 s full-gate CPU budget, target `< 10 s` CPU for the S14 solo block, keep section 6 counts at 10/13/2/6 (`M1` stays `ASSUMED`, `src/front/report.c` and `test/report/*.json` unchanged), and add `docs/BRISTOL-CIRCUIT.md`. (USER, S14 s1) |
+| 2026-12-04 | Q-S14-7 "(a) Accept V4": the u5 survivor `V4` (the `out != want_out \|\| a >= out \|\| b >= out` check of `parse_gate_2in` in `test/bristoltool.c` disabled) is a documented consequence of Q-S14-4 (b): `test/gate.sh` has no negative parser rows. No src or test edit; u4 stays valid. (USER, S14 s7) |
+| 2026-12-04 | Q-S14-8 "(a) Add OI-48": the committee arena limit (`n = 512` and `n = 1024` exit 1 with `langc: OOM: com: the arena limit is reached` under `langc --kit bristol`, while `n = 256` passes) becomes `OI-48` in section 13, with notes in `docs/BRISTOL-CIRCUIT.md` and `docs/STATUS.md`. (USER, S14 s7) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -560,7 +568,7 @@ TARGET 2 (F1, Z4), EXTERNAL 6 (K5 and E2 are new). Total 31.
 
 ## 7. Refusals
 
-New check and export codes (Q-S0-28 (a), Q-S1-7 (a), Q-S6-9 (a), Q-S12-1 (a)): fourteen. Each one gets a `fix`
+New check and export codes (Q-S0-28 (a), Q-S1-7 (a), Q-S6-9 (a), Q-S12-1 (a), Q-S13-1 (a), Q-S14-1 (a)): sixteen. Each one gets a `fix`
 hint at A2.
 
 | Code | When | Source |
@@ -579,6 +587,8 @@ hint at A2.
 | `REFUSE_APPROX` | A declaration or a name is an approximate word: `ckks`, `approx`, `approximate`, `float` or `double` (an exact name match). | T3, Q-S8-8 (a) |
 | `REFUSE_WORD` | A guest program names the `Word` type, a `Word` op or a `Word` literal. Only `domain/domain.lang` and `langc --kit` may. | Q-S1-7 (a), Q-S8-3 (a) |
 | `REFUSE_NOIR` | `langc noir` finds two closed `Params` definitions with the same Noir name (`n_char`), or a committee size `n` or threshold `t` outside `u32` (guard). | T2, Q-S12-1 (a) |
+| `REFUSE_DEPTH` | `langc tfhe` finds a closed `Params` reserve that does not fit in `--bits W` (`reserve < 0` or `W < 64 && reserve >= 2^W`) or a circuit exceeding `65536` gates (`TFHE_GATE_MAX`). | T3, F1, Q-S13-1 (a) |
+| `REFUSE_BRISTOL` | `langc bristol` finds zero or ambiguous closed `Params` (without `--params`), an unknown `--params NAME`, an auction reserve outside `0 .. 2^W - 1`, an out-of-range tally committee size `n` or negative `ta`, or a circuit exceeding `65536` gates (`BRISTOL_GATE_MAX`). | T4, Q-S14-1 (a) |
 
 ## 8. Route
 
@@ -687,8 +697,16 @@ eligibility witness; the canonical coordinate check.
   The module checks each decryption share by its Noir proof (Q-S1-4 (b),
   Q-S1-8 (a), Z5).
 - T4: Bristol Fashion Boolean circuits for winner and price and for the
-  amendment tally, for the WRK protocol (Q-S0-12 (b), Q-S1-1 (b)). The
-  module runs the rounds of one member (Q-S1-2 (b)): base OT, OT
+  amendment tally, for the WRK protocol (Q-S0-12 (b), Q-S1-1 (b)), circuit
+  export built in S14 (`docs/BRISTOL-CIRCUIT.md`, Q-S14-1 to Q-S14-6):
+  `langc [--kit] bristol PROG [--kind auction|tally] [--params NAME] [--bids M]
+  [--bits W]` (`src/front/bristol.{c,h}`) emits KU Leuven Bristol Fashion
+  text over `{AND, XOR, INV}` only (1-AND-per-bit comparator and mux for
+  auction, `(n - hw(n))`-AND column-compression popcount for tally, strict
+  topological wire IDs and tail outputs, `REFUSE_BRISTOL` before stdout),
+  verified by `build/bristoltool` (`test/bristoltool.c`: strict format/DAG
+  checks on all circuits, 64-way exhaustive simulation when `inputs <= 12`).
+  The module runs the rounds of one member in S14b (Q-S1-2 (b)): base OT, OT
   extension, the authenticated preprocessing, the garbling and the
   evaluation (OI-15). M1 is ASSUMED.
 - T5: the JSON report, built in S11 (`docs/REPORT-JSON.md`, Q-S11-1 to
@@ -845,7 +863,7 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S11 | T5: the JSON report, `docs/REPORT-JSON.md`. Built (Q-S11-1 to Q-S11-8 (a)): RFC 8785 (JCS) JSON layer ported from ratify-lang 08cfe5d (`src/jsonout.{c,h}`, `host/jsonin.{c,h}`, `host/jcs.{c,h}`), `langc [--kit] report PROG` (`src/front/report.{c,h}`, `src/main.c`), `test/report/` (4 golden pairs `empty`, `params`, `outcome`, `log` plus `refused.lang`), `test/reporttool.c` (`build/reporttool`, 2 write-error rows), `test/jsontool.c` (`build/jsontool`, 5 escape rows) and `docs/REPORT-JSON.md`. Gate block (`test/gate.sh:641-681`) alone: 1.05 s real, 0.98 s CPU, 201 MiB RSS (< 10 s, Q-S11-4 (a)). Full u4 gate GREEN on `3afbe9b` (first full gate on committed `host/gaveld.c`): adds `report rows: 5 checked`, `report write errors: 2 checked` and `json escapes: 5 checked` (33 kept lines, 0 failures); children CPU 816.7 s (within 1080 s budget, Q-S11-4 (a); drop from 1045.0 s cause not measured), peak tree RSS 2597584 kB. Mutants (u5, M1 to M10): 10 of 10 KILLED, 0 SURVIVED, 0 INVALID. OI-10 and OI-14 stated in `program.leaks` and `docs/REPORT-JSON.md`. | DONE |
 | S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)), `docs/NOIR-RELATIONS.md`. Built (Q-S12-1 to Q-S12-9 (a)): `langc [--kit] noir PROG` (`src/front/noir.{c,h}`, `src/main.c`, sharing `report_params` in `src/front/report.{c,h}`, ratify-lang `08cfe5d` S13 lib form) emitting `RULE_`/`RESERVE_`/`N_`/`T_` globals per closed `Params` def and `r_elig`, `r_outcome` (`bids_cm` 4th public OI-47, `noSale = (0, 0)` OI-44) and `r_share` (centered `|e| <= bnd`, `k = wrap + 1`, `share_cm`, LWE test defaults OI-16), `REFUSE_NOIR` on name clashes or `u32` overflow; packages `noir/{gavel,elig,outcome,share}`; `build/cryptotool noirkat DIR` (6 KAT files); goldens `test/noir/auction.{lang,nr}`, `none.{lang,nr}`, `refuse/clash.lang`; S8b `test/noir/{elig,elig2,outcome,share}` untouched. Gate block (`test/gate.sh:682-751`) alone (u2): 1.35 s real, 1.29 s CPU, 183 MB max RSS (< 10 s, Q-S12-4 (a)). Offline `nargo 1.0.0` validation (u3, outside gate, Q-S12-3 (a)): 13 steps rc 0, 0 warnings, 36/36 tests (elig 7, outcome 13, share 16), ACIR/Brillig 7595/0, 10226/17, 13336/8 (expression width not measured), peak 248.2 MiB max RSS, 16.458 s wall / 17.360 s nargo CPU, S8b Prover cross-check 0 mismatches. Full u4 gate GREEN on `343e313`: adds `noir rows: 2 checked`, `noir refusals: 1 checked`, `noir package: 1 checked`, `noir io: 1 checked`, `noir kat: 6 checked` (38 kept lines, 0 failures); children CPU 853.2 s (within 1080 s budget, Q-S12-4 (a); S11 close 944.7 s), wall 948.4 s, peak tree RSS 2109984 kB, 0 warnings. Full u7 close gate GREEN (`EXIT 0`, `CMP rc 0` vs `gate-s12-u4-want.txt`, 0 warnings, peak tree RSS 2831696 kB, children CPU 1113.3 s / wall 1368.6 s, +33.3 s over 1080 s under two concurrent gates, cause not measured, USER accepted). Mutants (u5): C/KAT 10/10 testable KILLED, 0 SURVIVED, 2 NOT TESTABLE (`C11`, `C12`); Noir emitter 26/27 KILLED, 1 SURVIVED (`D10` `assert(N <= 65536)` in `noir/gavel/src/lib.nr`, real total 27, `N = 65537` test fit not measured). Review validation: the zero-handle, zero-price sale regression fails before the fix and passes with the fix; 37/37 Noir tests and all 3 witness fixtures pass. New open item: OI-47. | DONE |
 | S13 | T3: the FHE compare circuit, the depth bound (F1), the share checks (Q-S1-4 (b), OI-16), `docs/TFHE-CIRCUIT.md`. Built (Q-S13-1 to Q-S13-6 (a)): `langc [--kit] tfhe PROG [--bids M] [--bits W]` (`src/front/tfhe.{c,h}`, `src/main.c`, defaults `M = 8`, `W = 16`, ranges `2..1024`, `1..64`, RFC 8785 JCS JSONL with `program.tfhe_params` and `circuit` per closed `Params` def); balanced tournament tree + prefix comparator (`emit_gt`), constant folding, static F1 bootstrap depth bound `B(rule, M, W)` (`NOT` cost 0, two-input gates cost 1), `REFUSE_DEPTH` on `reserve >= 2^W` or `gate_count > 65536` before stdout, `SIGPIPE` IO guard; pinned CGGI 128-bit parameters `V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128` (`LWE_N = 918`, `Q = 2^64`, `B = 2^46`, keygen `EXTERNAL`, closing OI-16) emitted in `program.tfhe_params` and `src/front/noir.c` (`TFHE_LWE_N/Q/B`, `tfhe_params_in_range` in `noir/share/src/main.nr`); `build/tfhetool` (`test/tfhetool.c`) independent JCS/schema/depth verifier + 64-way bit-parallel clear Boolean simulator (`8 circuits, 12564 vectors, 0 mismatches`, exhaustive on `small2`/`small3`, edge + 512 random on `auction`/`zero`); goldens `test/tfhe/{auction,zero,none,small2,small3}.jsonl` and `refuse/resbig.lang`; guest `DecShare`, `DecShares` (`DEC_SHARE_BOUND = 1024` in `src/front/check.c`, `test/check/dec-shares-bound.lang`), `dsHas`, `dsCountFrom`, `checkShares` (`test/crypto/share-check.lang`, 5 evals; OI-45 `crypto.lang` check `+0.01 s`), T1 `shareVrfT1` (`domain/t1.lang`, 592 slot bytes `64..656`, `test/ir/t1-rows.txt` +2 D/+1 E/+1 I), `gaveld` `KIND_SHARE` (`host/gaveld.c`, standalone `share`, `test/gaveld/share.{txt,want}`). Solo S13 gate block (u2): `1.90 s` CPU (`2.69 s` real, `180.8 MiB`). Offline `nargo 1.0.0` (u3): 14/14 checks rc 0, 0 warnings, 38/38 tests (elig 7, outcome 14, share 17), ACIR/Brillig 7595/0, 10241/17, 13336/8, peak `234 MiB`; standalone `tfhetool` `0.057 s` CPU (`69.8 MiB`). u4c root-caused a 4 GiB tree RSS cap hit in `t1 rows` to Node `v23.10.0` Liftoff allocating `8.71 GiB` compiling `admitT1` (identical in HEAD and S13); USER ruled Option (b) switching `test/gate.sh` t1 node batches from `--liftoff --no-wasm-tier-up` to `--no-liftoff` (superseding S9b `D-u5-3`). Full u4 gate GREEN on `ab468e6`: 43 kept lines (`EXIT 0`, 0 failures, 0 warnings), children CPU `774.1 s` (within 1080 s budget), wall `801.1 s`, peak tree RSS `1963536 kB` (`1.87 GiB`). u7 close gate GREEN on `ab468e6` (after u6 docs): `EXIT 0`, `CMP rc 0` vs the u4 kept lines (`07cae934`, 43 lines), 0 failures, 0 warnings, children CPU `832.8 s` (within 1080 s budget, two other repo gates running), wall `923.6 s`, peak tree RSS `1865664 kB` (`1.78 GiB`), binaries byte-identical before and after `make -B`. Mutants (u5, copy-tree): 30/30 KILLED, 0 SURVIVED, 0 INVALID (`T1..T12` 12/12 incl. 6/6 live `tfhetool` kills; `S1..S5` 5/5; `D1..D5` 5/5; `G1..G3` 3/3; `N1..N5` 5/5 incl. 4/4 `nargo` kills). | DONE |
-| S14 | T4: the Bristol Fashion circuits for WRK (Q-S1-1 (b)). | |
+| S14 | T4: the Bristol Fashion circuits for WRK (Q-S1-1 (b)), `docs/BRISTOL-CIRCUIT.md`. Built (Q-S14-1 to Q-S14-6): `langc [--kit] bristol PROG [--kind auction\|tally] [--params NAME] [--bids M] [--bits W]` (`src/front/bristol.{c,h}`, `src/main.c`, sharing `report_params`, defaults `--kind auction`, `M = 8` in `2..1024`, `W = 16` in `1..64`) emitting KU Leuven Bristol Fashion `{AND, XOR, INV}` circuits with 1-AND-per-bit Kolesnikov-Schneider comparator and Free-XOR mux (T3 auction semantics, A4 tie-break, `secondPrice` reserve floor), `(n - hw(n))`-AND column-compression tally popcount (`sum >= ta`, `ta > n` single constant-0 gate), lazy `zero = XOR(0, 0)` tail alignment, `REFUSE_BRISTOL` before stdout, and `SIGPIPE` IO guard; `build/bristoltool` (`test/bristoltool.c`, `tcc` + `check-clang`) strict format/DAG verifier on all circuits + 64-way exhaustive simulation when `inputs <= 12` (`Q-S14-4 (b)`); 7 fixtures and 16 goldens under `test/bristol/` (totals: 7272 gates, 2829 ANDs, 11042 vectors, 150992 bytes). Solo S14 + usage block (u2): `2.51 s` CPU (`2.66 s` real, `175.6 MiB`), 0 FAIL. Standalone verification (u3): T3 vs T4 vs Python oracle `10880` exhaustive vectors, 0 mismatches; `M = 2, W = 64` 4 circuits structural pass; tally `--kit` scaling `n = 12` exhaustive (`4096` vectors), `n = 13` structural, `n = 256` (`0.633 s` CPU, `574.0 MiB`), `n = 512`/`1024` rc `1` `langc: OOM: com: the arena limit is reached` (which allocation fills the arena: not measured); `ta = 0` unreachable under G1-G3. Full u4 gate GREEN on `23cf008`: 47 kept lines (s13 43 + 4 bristol lines: `bristol rows: 16`, `bristol refusals: 5`, `bristol io: 1`, `bristol sim: 16 circuits, 11042 vectors, 0 mismatches`), `EXIT 0`, 0 failures, 0 warnings, children CPU `975.3 s` (within 1080 s budget), wall `1080.2 s`, peak tree RSS `1279824 KiB` (`1.22 GiB`), binaries unchanged. Mutants (u5, copy-tree): `34/35` KILLED, `1` SURVIVED, `0` BUILD_FAIL, `0` GUARD_FAIL (`B1..B20` 20/20 incl. 16/16 live `bristoltool` semantic kills; `M1..M3` 3/3; `V1..V5, C1..C5` 9/10 with `V4` weakened `parse_gate_2in` DAG guard surviving per `Q-S14-4 (b)` no negative parser tests; `G1..G2` 2/2). `OI-31` updated to "until S14b"; `OI-47` kept open (`Q-S14-5 (a)`); `V4` accepted (`Q-S14-7 (a)`); new `OI-48` committee arena limit (`Q-S14-8 (a)`). Close gate (u7) on `23cf008` (after u6 docs): `EXIT 0`, `CMP rc 0` vs the u4 kept lines (`af7690fc`, 47 lines), 0 failures, 0 warnings, children CPU `771.8 s` (within 1080 s budget), wall `799.0 s`, peak tree RSS `1944528 KiB` (`1.85 GiB`), binaries byte-identical before and after `make -B`. | DONE |
 | S14b | T4 part 2: the WRK party program in the module (Q-S1-2 (b)): base OT, OT extension, preprocessing, garbling, evaluation (OI-15). | |
 | S14c | `gaveld` member mode: the TCP links (Q-S1-9 (b)), the OS seed, the WRK rows (OI-18). | |
 | S15 | A1: canonical forms and `langc fmt`. | |
@@ -1004,8 +1022,10 @@ Design notes from S7:
   y)`, and `hsMsg t x y` is poseidon2(t, poseidon2(x, y)) on Fr. `szPair`
   and `szTri` are out (Q-S6-8 (a)).
 - OI-31 `Sealed` is the clear denotation of the FHE ciphertext and the MPC
-  shares until S14 (Q-S6-3 (a); S13 adds the T3 TFHE compare circuit and
-  threshold decryption share checks in `docs/TFHE-CIRCUIT.md`).
+  shares until S14b (Q-S6-3 (a), Q-S14-5 (a); S13 adds the T3 TFHE compare
+  circuit and threshold decryption share checks in `docs/TFHE-CIRCUIT.md`,
+  and S14 adds the T4 Bristol Fashion circuits in `docs/BRISTOL-CIRCUIT.md`,
+  while S14b adds the in-module WRK party program and share types).
 - OI-32 The root certificate of a slot is not yet an argument of `admit`
   (design/DESIGN.md line 33).
 - OI-33 `slash` has a new `Root` argument (Q-S6-4 (a)). OI-7 stays open for
@@ -1072,8 +1092,17 @@ Design notes from S7:
   chain seeded by `auc_id`, Q-S12-5 (a)), while guest `outcomeVrf` takes
   3 publics (`auc_id`, `winner`, `price`). Renumbered from `OI-45` at S12
   s7 (`Q-S12-9 (a)`) to avoid colliding with S8c `OI-45` and S10 `OI-46`.
-  Kept open for S14: S13 did not modify guest `outcomeVrf`
-  (`docs/NOIR-RELATIONS.md`).
+  Kept open after S14 (`Q-S14-5 (a)`): neither S13 nor S14 modified guest
+  `outcomeVrf` or the S8b test keys (`OI-39`) (`docs/NOIR-RELATIONS.md`).
+- OI-48 The committee size of a Bristol tally circuit is limited by the
+  `langc` arena (Q-S14-8 (a)). In S14 u3 under `langc --kit bristol`
+  (`t = 1, f = 0, ta = n / 2 + 1`, distinct `fe` keys), `n = 256` passes
+  (`0.633 s` CPU, `574.0 MiB` RSS, `1271` gates), but `n = 512` and
+  `n = 1024` exit 1 with `langc: OOM: com: the arena limit is reached`
+  (`641.7 MiB` and `698.1 MiB` RSS). Which allocation fills the arena is
+  not measured, and `n = 256` is the largest size measured to pass. A
+  later slice measures the arena use of the committee check, then raises
+  the limit or reduces the use (`docs/BRISTOL-CIRCUIT.md`).
 
 ## 14. Questions for the USER (S0)
 

@@ -4,6 +4,60 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S14
+
+- S14 adds T4, the Bristol Fashion Boolean circuit export for WRK
+  (`docs/BRISTOL-CIRCUIT.md`, Q-S14-1 to Q-S14-6; S14b WRK party program
+  `OI-15` and S14c `gaveld` member mode `OI-18` remain separate slices):
+  - `langc [--kit] bristol PROG [--kind auction|tally] [--params NAME]
+    [--bids M] [--bits W]` (`src/front/bristol.c`, `src/front/bristol.h`,
+    `src/main.c`; defaults `--kind auction`, `M = 8` in `2..1024`, `W = 16`
+    in `1..64`; `--bids`/`--bits` exit `2` with `--kind tally`) writes one
+    KU Leuven Bristol Fashion `{AND, XOR, INV}` circuit to stdout, using a
+    1-AND-per-bit Kolesnikov-Schneider comparator and Free-XOR mux for
+    auction (T3 wire order and semantics, A4 tie-break, `secondPrice`
+    reserve floor), an `(n - hw(n))`-AND column-compression popcount for
+    tally (`sum >= ta`, `ta > n` single constant-0 gate), lazy
+    `zero = XOR(0, 0)` tail output alignment, and `REFUSE_BRISTOL` (exit
+    `1`, 0 stdout bytes) before writing stdout (`docs/PLAN.md` section 7
+    updated with `REFUSE_DEPTH` and `REFUSE_BRISTOL` to 16 codes).
+  - `build/bristoltool` (`test/bristoltool.c`, compiled with `$(TCC)`,
+    checked by `make check-clang`, `Q-S14-4 (b)`) runs strict format and
+    DAG verification on all circuits plus 64-way bit-parallel exhaustive
+    clear Boolean simulation when `inputs <= 12` (16 goldens under
+    `test/bristol/`: 7272 gates, 2829 ANDs, 11042 vectors, 150992 bytes,
+    0 mismatches; no negative parser-test rows in `test/gate.sh`).
+- Gate, standalone, and mutation validation:
+  - `test/gate.sh` adds 4 S14 kept lines (`bristol rows: 16 checked`,
+    `bristol refusals: 5 checked`, `bristol io: 1 checked`,
+    `bristol sim: 16 circuits, 11042 vectors, 0 mismatches`, 47 total kept
+    lines) and 11 `bristol` usage checks (exit `2`); solo S14 + usage
+    block (u2): `2.51 s` CPU (`2.66 s` real, `175.6 MiB` RSS), 0 FAIL.
+  - Standalone verification (u3): T3 vs T4 vs independent Python oracle
+    `10880` exhaustive vectors, 0 mismatches; `M = 2, W = 64` 4 circuits
+    structural pass; tally `--kit` scaling `n = 12` exhaustive (`4096`
+    vectors), `n = 13` structural, `n = 256` (`0.633 s` CPU, `574.0 MiB`),
+    `n = 512` and `n = 1024` exit `1` `langc: OOM: com: the arena limit is
+    reached` (which allocation fills the arena: not measured); `ta = 0`
+    unreachable under G1-G3.
+  - Full u4 gate GREEN (`make -B check` on `23cf008`): 47 kept lines,
+    `EXIT 0`, 0 failures, 0 warnings, `975.3 s` children CPU (within
+    `1080 s` budget), `1080.2 s` wall, `1279824 KiB` (`1.22 GiB`) peak
+    tree RSS, binaries unchanged. S14 u7 close gate: `EXIT 0`, `CMP rc 0`
+    (47 kept lines), `771.8 s` children CPU, `799.0 s` wall, `1944528 KiB`
+    (`1.85 GiB`) peak tree RSS, binaries byte-identical.
+  - S14 u5 copy-tree mutants: `34/35` KILLED, `1` SURVIVED, `0` BUILD_FAIL,
+    `0` GUARD_FAIL (`B1..B20` 20/20 incl. 16/16 live `bristoltool`
+    semantic kills; `M1..M3` 3/3; `V1..V5, C1..C5` 9/10 with `V4` weakened
+    `parse_gate_2in` DAG guard surviving per `Q-S14-4 (b)`, accepted by
+    `Q-S14-7 (a)`; `G1..G2` 2/2).
+- Open items: `OI-31` updated to "until S14b"; `OI-47` kept open
+  (`Q-S14-5 (a)`); new `OI-48` committee arena limit (`Q-S14-8 (a)`); PLAN section 6 counts unchanged at `10/13/2/6` (`M1`
+  stays `ASSUMED`, `Q-S14-6 (a)`).
+- Next is S14b: T4 part 2, the WRK party program in the module (`OI-15`).
+  `docs/PLAN.md` section 12 has the rows S9b to S14. The rest of the state
+  is as at S13, below.
+
 ## State at S13
 
 - S13 adds T3, the TFHE Boolean compare circuit export, static bootstrap

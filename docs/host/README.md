@@ -10,8 +10,9 @@ TinyCC builds it.
 These files make the language and its Wasm target:
 
 - the front end: `src/front/` (including `report.c`, `report.h`,
-  `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`), `src/ir.h`, `src/target.h`,
-  `src/jsonout.c`, `src/jsonout.h` and `src/main.c`
+  `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`, `bristol.c`, `bristol.h`),
+  `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
+  `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/`
@@ -21,19 +22,21 @@ These files make the language and its Wasm target:
   `host/jcs.h`
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
-  `test/report/`, `test/noir/`, `test/tfhe/`, `test/review.sh`,
-  `test/fronttool.c`, `test/pathtool.c`, `test/notraptool.c`,
-  `test/enginetool.c`, `test/reporttool.c`, `test/jsontool.c`,
-  `test/tfhetool.c` and `test/cryptotool.c`
+  `test/report/`, `test/noir/`, `test/tfhe/`, `test/bristol/`,
+  `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
+  `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c`,
+  `test/jsontool.c`, `test/tfhetool.c`, `test/bristoltool.c` and
+  `test/cryptotool.c`
 - the T2 Noir packages (S12, S13 `TFHE_LWE_*`): `noir/gavel/` (the
   `langc noir` text of `test/noir/auction.lang`), `noir/elig/`,
   `noir/outcome/` and `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host, report, Noir and TFHE docs: `docs/host/README.md`,
+- the host, report, Noir, TFHE and Bristol docs: `docs/host/README.md`,
   `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
-  `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md` and `formers/tcc-wasm.md`
+  `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md`,
+  `docs/BRISTOL-CIRCUIT.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -47,13 +50,13 @@ make check-clang
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
 `build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
-JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`
-and the front, path, notrap and crypto tools with
+JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`,
+`build/bristoltool` and the front, path, notrap and crypto tools with
 `tcc -std=c99 -Wall -Werror`, and builds `build/enginetool` and
 `build/gaveld` with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
 (Q-S10-9 (a)). The domain is part of `build/langc`. `check-clang` checks
 all C sources (with `-Ihost` for `langc`, `jsontool`, `tfhetool`, the
-engine and `gaveld`) with
+engine and `gaveld`, and `bristoltool`) with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
@@ -94,6 +97,8 @@ build/langc abi PROG [--text]
 build/langc build PROG -o OUT [--runtime]
 build/langc report PROG
 build/langc noir PROG
+build/langc tfhe PROG [--bids M] [--bits W]
+build/langc bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]
 ```
 
 - `check` prints `ok`, or refuses the program.
@@ -110,9 +115,19 @@ build/langc noir PROG
   globals and the relations `r_elig`, `r_outcome` and `r_share`
   (`docs/NOIR-RELATIONS.md`). A program that the export cannot name or
   fit is refused with `REFUSE_NOIR`.
+- `tfhe` checks `PROG` and writes T3 TFHE Boolean compare circuits with
+  static F1 depth bounds and pinned CGGI parameters in RFC 8785 (JCS)
+  JSON Lines (`docs/TFHE-CIRCUIT.md`), refusing out-of-range reserves or
+  oversized circuits with `REFUSE_DEPTH`.
+- `bristol` checks `PROG`, selects one closed `Params` definition (via
+  `--params NAME` or the unique closed `Params`), and writes one T4 KU
+  Leuven Bristol Fashion `{AND, XOR, INV}` circuit to stdout for auction
+  winner-and-price or amendment tally (`docs/BRISTOL-CIRCUIT.md`),
+  refusing invalid `Params`, reserves, committee bounds, or oversized
+  circuits with `REFUSE_BRISTOL`.
 
 The exit status is 0 for success, 1 for a refused program (or a failed
-write on `report` or `noir`) and 2 for a usage or IO error. A diagnostic on stderr
+write on `report`, `noir`, `tfhe` or `bristol`) and 2 for a usage or IO error. A diagnostic on stderr
 has the form `langc: CODE: DEF: message`.
 
 ## Entries
@@ -354,8 +369,8 @@ fits.
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
-lines, the S11 report lines, the S12 Noir lines and the S13 TFHE/share
-lines. `docs/STATUS.md` (Implemented) gives all counts of today:
+lines, the S11 report lines, the S12 Noir lines, the S13 TFHE/share
+lines and the S14 Bristol lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -391,6 +406,10 @@ lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 | `tfhe io: 1 checked` | `langc tfhe` with a closed stdout exits 1 with an `IO` diagnostic |
 | `tfhe sim: 8 circuits, 12564 vectors, 0 mismatches` | `build/tfhetool` checks JCS, schema, F1 depth bound and clear Boolean simulation on all 5 `test/tfhe/*.jsonl` goldens |
 | `share checks: 5 checked, 0 mismatches` | `langc --kit eval` checks the 5 `checkShares` rows in `test/crypto/share-check.lang` |
+| `bristol rows: 16 checked` | `langc bristol` matches all 16 `test/bristol/*.txt` goldens byte for byte |
+| `bristol refusals: 5 checked` | `langc bristol` refuses `none`, `ambig`, `missing`, `resbig` and `gatecap` with `REFUSE_BRISTOL`, exit 1 and 0 stdout bytes |
+| `bristol io: 1 checked` | `langc bristol` with a closed stdout exits 1 with an `IO` diagnostic |
+| `bristol sim: 16 circuits, 11042 vectors, 0 mismatches` | `build/bristoltool` runs strict format/DAG checks on all 16 `test/bristol/*.txt` goldens plus exhaustive simulation on the 12 circuits with `inputs <= 12` |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
