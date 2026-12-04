@@ -17,12 +17,19 @@ pub global TAG_KEY: Field = 11;
 pub global TAG_CT: Field = 12;
 pub global DEPTH: u32 = 8;
 
-// The bid bound of noir/outcome, and the TFHE LWE test defaults of
-// noir/share (Q-S12-2 (a)). S13 fixes the LWE values (OI-16).
+// The bid bound of noir/outcome, and the fast test profile of
+// noir/share (LWE_N = 8, LWE_Q = 2^32, LWE_B = 2^10; Q-S12-2 (a), Q-S13-3 (a)).
 pub global BIDS_M: u32 = 8;
 pub global LWE_N: u32 = 8;
 pub global LWE_Q: u128 = 4294967296;
 pub global LWE_B: u64 = 1024;
+
+// Production CGGI 128-bit TFHE parameters (S13, Q-S13-3 (a), OI-16 closed):
+// V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128 over Z/2^64, threshold
+// share noise bound 2^46 (fits n <= 1024 under Delta/2 = 2^58); keygen EXTERNAL.
+pub global TFHE_LWE_N: u32 = 918;
+pub global TFHE_LWE_Q: u128 = 18446744073709551616;
+pub global TFHE_LWE_B: u64 = 70368744177664;
 
 // For each closed Params def P (Q-S12-8 (a)): RULE_<P> is 0 for firstPrice
 // and 1 for secondPrice, RESERVE_<P> the reserve, N_<P> the committee size

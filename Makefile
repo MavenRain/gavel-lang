@@ -11,7 +11,7 @@ TARGET = src/wasm.c
 # The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
 # (a copy of permit-lang). src/front/report.c writes the report lines.
 JSON = src/jsonout.c host/jsonin.c host/jcs.c
-REPORT = src/front/report.c src/front/noir.c $(JSON)
+REPORT = src/front/report.c src/front/noir.c src/front/tfhe.c $(JSON)
 SRC = src/main.c $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
@@ -22,6 +22,7 @@ ENGINE_TOOL = test/enginetool.c host/engine.c host/wasmread.c
 GAVELD = host/gaveld.c host/engine.c host/wasmread.c
 REPORT_TOOL = test/reporttool.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
+TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 # The crypto layer (S8): the C oracle of test/cryptotool.c. langc does not
 # link it; only build/cryptotool does.
 CRYPTO = src/crypto/u256.c src/crypto/bn254.c src/crypto/keccak.c src/crypto/poseidon.c
@@ -30,7 +31,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -71,6 +72,10 @@ build/jsontool: $(JSON_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -Ihost -o build/jsontool $(JSON_TOOL)
 
+build/tfhetool: $(TFHE_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ihost -o build/tfhetool $(TFHE_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -81,8 +86,9 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(GAVELD)
 	$(CC) $(CLANG_FLAGS) $(REPORT_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(JSON_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(TFHE_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

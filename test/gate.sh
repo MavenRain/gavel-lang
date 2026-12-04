@@ -508,10 +508,11 @@ echo "kernel wasmtime: $kcases cases, $kbad mismatches"
 # row and an I row (S9b u5a) are as in the slot rows below: an E row counts
 # a line of `langc --kit abi --text`, and an I row matches a line of the IR
 # text of an entry. A build fail, a node fail, a mismatch or a trap line is
-# a FAIL. S9b u5b: node runs with --liftoff --no-wasm-tier-up (Liftoff
-# only, D-u5-3). The admitT1 D rows run as a second node batch on a
-# module that has only the admitT1 line of domain/t1.lang (D-u5-4): node
-# on the whole t1 module goes above the 4 GB memory limit for admitT1.
+# a FAIL. S13 u4c (superseding S9b u5b D-u5-3): node runs with --no-liftoff
+# (TurboFan only), because Node v23 Liftoff allocates 8.71 GiB compiling
+# admitT1 and crosses the 4 GiB tree RSS cap. The admitT1 D rows run as a
+# second node batch on a module that has only the admitT1 line of
+# domain/t1.lang (D-u5-4).
 t1d=0
 t1g=0
 t1e=0
@@ -568,7 +569,7 @@ else
       *) echo "bad kind $kind" >>"$tmp/t1bad.txt" ;;
     esac
   done <test/ir/t1-rows.txt
-  if ! node --liftoff --no-wasm-tier-up test/run-wasm.mjs "$tmp/t1r.wasm" - <"$tmp/t1calls.txt" >"$tmp/t1got.txt" 2>"$tmp/w.err"; then
+  if ! node --no-liftoff test/run-wasm.mjs "$tmp/t1r.wasm" - <"$tmp/t1calls.txt" >"$tmp/t1got.txt" 2>"$tmp/w.err"; then
     echo "FAIL t1 node: $(head -n 1 "$tmp/w.err")"
     fail=$((fail + 1))
   else
@@ -582,7 +583,7 @@ else
     if [ -s "$tmp/w.err" ] || ! build/langc --kit build "$tmp/t1a.lang" -o "$tmp/t1a.wasm" 2>"$tmp/w.err"; then
       echo "FAIL t1 admitT1 build: $(head -n 1 "$tmp/w.err")"
       fail=$((fail + 1))
-    elif ! node --liftoff --no-wasm-tier-up test/run-wasm.mjs "$tmp/t1a.wasm" - <"$tmp/t1acalls.txt" >"$tmp/t1agot.txt" 2>"$tmp/w.err"; then
+    elif ! node --no-liftoff test/run-wasm.mjs "$tmp/t1a.wasm" - <"$tmp/t1acalls.txt" >"$tmp/t1agot.txt" 2>"$tmp/w.err"; then
       echo "FAIL t1 admitT1 node: $(head -n 1 "$tmp/w.err")"
       fail=$((fail + 1))
     else
@@ -600,7 +601,7 @@ else
   t1eng=$(rg -c '.' "$tmp/t1engwant.txt" || echo 0)
   t1engbad=$(paste -d '|' "$tmp/t1engwant.txt" "$tmp/t1enggot.txt" | awk -F '|' '$1 != $2' | rg -c '.' || echo 0)
   [ "$t1engbad" -eq 0 ] || { echo "FAIL engine rows: $t1engbad mismatches, first $(paste -d '|' "$tmp/t1engwant.txt" "$tmp/t1enggot.txt" | awk -F '|' '$1 != $2' | head -n 1 | cut -c 1-160)"; fail=$((fail + 1)); }
-  [ "$t1eng" -eq 8 ] || { echo "FAIL engine rows: $t1eng rows, want 8"; fail=$((fail + 1)); }
+  [ "$t1eng" -eq 9 ] || { echo "FAIL engine rows: $t1eng rows, want 9"; fail=$((fail + 1)); }
   t1bad=$(rg -c '.' "$tmp/t1bad.txt" || echo 0)
   [ "$t1bad" -eq 0 ] || { echo "FAIL t1 rows: $t1bad mismatches, first $(head -n 1 "$tmp/t1bad.txt" | cut -c 1-160)"; fail=$((fail + 1)); }
 fi
@@ -620,7 +621,7 @@ for c in test/gaveld/*.txt; do
   [ "$status" -eq 0 ] && cmp -s "$tmp/gaveld.out" "test/gaveld/$name.want" ||
     { echo "FAIL gaveld $name: exit $status: $(cat "$tmp/gaveld.out" "$tmp/gaveld.err" | head -n 1 | cut -c 1-160)"; gaveldbad=$((gaveldbad + 1)); fail=$((fail + 1)); }
 done
-[ "$gaveldrows" -eq 15 ] || { echo "FAIL gaveld rows: $gaveldrows rows, want 15"; fail=$((fail + 1)); }
+[ "$gaveldrows" -eq 16 ] || { echo "FAIL gaveld rows: $gaveldrows rows, want 16"; fail=$((fail + 1)); }
 echo "gaveld rows: $gaveldrows checked, $gaveldbad mismatches"
 # The demo rows (S10 U3, PLAN 8.5): each test/demo/DN.txt is one case
 # file; build/gaveld on the t1r module must exit 0 and print exactly
@@ -749,6 +750,88 @@ for rel in elig/Prover.toml elig/src/kat.nr outcome/Prover.toml outcome/src/kat.
 done
 [ "$nkats" -eq 6 ] || { echo "FAIL noir kat: $nkats files, want 6"; fail=$((fail + 1)); }
 echo "noir kat: $nkats checked"
+# The T3 TFHE compare circuit export, simulator and share checks (S13 u2,
+# Q-S13-1..6 (a)): 5 JCS JSONL goldens, 2 REFUSE_DEPTH refusals, closed stdout
+# IO, build/tfhetool clear Boolean simulator (exhaustive on small2/small3, edge
+# + 512 random on auction/zero), and 5 checkShares guest evals.
+trows=0
+for spec in \
+  "auction|test/tfhe/auction.lang|" \
+  "zero|test/tfhe/zero.lang|" \
+  "none|test/tfhe/none.lang|" \
+  "small2|test/tfhe/small.lang|--bids 2 --bits 4" \
+  "small3|test/tfhe/small.lang|--bids 3 --bits 3"; do
+  trows=$((trows + 1))
+  tname=${spec%%|*}
+  trest=${spec#*|}
+  tsrc=${trest%%|*}
+  tflags=${trest#*|}
+  status=0
+  build/langc tfhe "$tsrc" $tflags >"$tmp/tfhe.out" 2>"$tmp/tfhe.err" || status=$?
+  if [ "$status" -ne 0 ] || [ -s "$tmp/tfhe.err" ]; then
+    echo "FAIL tfhe row $tname: exit $status $(head -n 1 "$tmp/tfhe.err" | cut -c1-120)"
+    fail=$((fail + 1))
+  elif ! cmp -s "test/tfhe/$tname.jsonl" "$tmp/tfhe.out"; then
+    echo "FAIL tfhe row $tname: differs from test/tfhe/$tname.jsonl: $(cmp "test/tfhe/$tname.jsonl" "$tmp/tfhe.out" 2>&1 | cut -c1-120)"
+    fail=$((fail + 1))
+  fi
+done
+[ "$trows" -eq 5 ] || { echo "FAIL tfhe rows: $trows rows, want 5"; fail=$((fail + 1)); }
+echo "tfhe rows: $trows checked"
+trefs=0
+for spec in \
+  "resbig|test/tfhe/refuse/resbig.lang|--bits 2" \
+  "gatecap|test/tfhe/auction.lang|--bids 1024 --bits 64"; do
+  trefs=$((trefs + 1))
+  tname=${spec%%|*}
+  trest=${spec#*|}
+  tsrc=${trest%%|*}
+  tflags=${trest#*|}
+  status=0
+  build/langc tfhe "$tsrc" $tflags >"$tmp/tfref.out" 2>"$tmp/tfref.err" || status=$?
+  first=$(head -n 1 "$tmp/tfref.err")
+  case "$status:$(test -s "$tmp/tfref.out" && echo nonempty || echo empty):$first" in
+    '1:empty:langc: REFUSE_DEPTH: '*) ;;
+    *) echo "FAIL tfhe refusal $tname: exit $status $(wc -c <"$tmp/tfref.out") bytes: $first"; fail=$((fail + 1)) ;;
+  esac
+done
+[ "$trefs" -eq 2 ] || { echo "FAIL tfhe refusals: $trefs rows, want 2"; fail=$((fail + 1)); }
+echo "tfhe refusals: $trefs checked"
+status=0
+build/langc tfhe test/tfhe/auction.lang >&- 2>"$tmp/tfio.err" || status=$?
+first=$(head -n 1 "$tmp/tfio.err")
+case "$status:$first" in
+  '1:langc: IO: '*) ;;
+  *) echo "FAIL tfhe io: exit $status: $first"; fail=$((fail + 1)) ;;
+esac
+echo "tfhe io: 1 checked"
+status=0
+tsim=$(build/tfhetool test/tfhe/auction.jsonl test/tfhe/zero.jsonl test/tfhe/none.jsonl test/tfhe/small2.jsonl test/tfhe/small3.jsonl 2>"$tmp/tsim.err") || status=$?
+case "$status:$(test -s "$tmp/tsim.err" && echo nonempty || echo empty):$tsim" in
+  '0:empty:tfhe sim: '*,*' 0 mismatches') echo "$tsim" ;;
+  *) echo "FAIL tfhe sim: exit $status: $tsim $(head -n 1 "$tmp/tsim.err" | cut -c1-120)"; fail=$((fail + 1)) ;;
+esac
+shrows=0
+shbad=0
+for spec in \
+  "shOk|valid" \
+  "shBadIdx|invalid badProof" \
+  "shOutRange|invalid badProof" \
+  "shEmpty|invalid badProof" \
+  "shDup|invalid badProof"; do
+  shrows=$((shrows + 1))
+  shname=${spec%%|*}
+  shwant=${spec#*|}
+  status=0
+  shgot=$(build/langc --kit eval test/crypto/share-check.lang "$shname" 2>"$tmp/sh.err") || status=$?
+  first=$(head -n 1 "$tmp/sh.err")
+  case "$status|$shgot|$first" in
+    "0|$shwant|"*) ;;
+    *) echo "FAIL share check $shname: want $shwant, got exit $status: $shgot $first"; shbad=$((shbad + 1)); fail=$((fail + 1)) ;;
+  esac
+done
+[ "$shrows" -eq 5 ] || { echo "FAIL share checks: $shrows rows, want 5"; fail=$((fail + 1)); }
+echo "share checks: $shrows checked, $shbad mismatches"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
@@ -844,6 +927,17 @@ build/langc --kit 2>/dev/null || status=$?
 status=0
 build/langc noir 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL usage noir: want exit 2, got $status"; fail=$((fail + 1)); }
+for uargs in \
+  "tfhe" \
+  "tfhe test/tfhe/auction.lang --bids 1" \
+  "tfhe test/tfhe/auction.lang --bids 1025" \
+  "tfhe test/tfhe/auction.lang --bits 0" \
+  "tfhe test/tfhe/auction.lang --bits 65" \
+  "tfhe test/tfhe/auction.lang --unknown"; do
+  status=0
+  build/langc $uargs 2>/dev/null || status=$?
+  [ "$status" -eq 2 ] || { echo "FAIL usage $uargs: want exit 2, got $status"; fail=$((fail + 1)); }
+done
 status=0
 build/langc check "$tmp/missing.lang" 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL missing file: want exit 2, got $status"; fail=$((fail + 1)); }

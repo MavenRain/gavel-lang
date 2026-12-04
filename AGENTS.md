@@ -4,6 +4,58 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S13
+
+- S13 adds T3, the TFHE Boolean compare circuit export, static bootstrap
+  depth bound (F1), pinned CGGI 128-bit parameters (`OI-16` closed), and
+  threshold decryption share checks (`docs/TFHE-CIRCUIT.md`, Q-S13-1 to
+  Q-S13-6 (a)):
+  - `langc [--kit] tfhe PROG [--bids M] [--bits W]` (`src/front/tfhe.c`,
+    `src/front/tfhe.h`, `src/main.c`; defaults `M = 8`, `W = 16`, ranges
+    `2..1024`, `1..64`) writes RFC 8785 (JCS) JSON Lines (`program` with
+    pinned CGGI `tfhe_params`, `circuit` per closed `Params` def), checks
+    static F1 bound `B(rule, M, W)` (`NOT` cost 0, two-input gates cost 1),
+    and refuses reserve overflow or `gate_count > 65536` with
+    `REFUSE_DEPTH` before writing stdout.
+  - Pinned CGGI parameters (`V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128`,
+    `LWE_N = 918`, `Q = 2^64`, `B = 2^46`, keygen `EXTERNAL`) are also
+    emitted as `TFHE_LWE_N/Q/B` in `src/front/noir.c` (`noir/gavel/src/lib.nr`)
+    and range-checked by `tfhe_params_in_range` in `noir/share/src/main.nr`
+    (38/38 offline `nargo 1.0.0` tests, 0 warnings, peak 234 MiB).
+  - `build/tfhetool` (`test/tfhetool.c`) independently verifies JCS, schema,
+    and F1 depth bound and runs 64-way bit-parallel clear Boolean
+    simulation against an independent oracle (`8 circuits, 12564 vectors,
+    0 mismatches` on `test/tfhe/{auction,zero,none,small2,small3}.jsonl`).
+  - Decryption share checks: guest `DecShare`/`DecShares` (`DEC_SHARE_BOUND = 1024`
+    in `src/front/check.c`, `test/check/dec-shares-bound.lang`), `dsHas`,
+    `dsCountFrom`, `checkShares` (`test/crypto/share-check.lang`, 5 evals;
+    OI-45 `crypto.lang` check `+0.01 s`), T1 `shareVrfT1` (`domain/t1.lang`,
+    592 slot bytes `[64, 656)`, `test/ir/t1-rows.txt` +2 D / +1 E / +1 I),
+    and `gaveld` `KIND_SHARE` (`host/gaveld.c`, standalone `share`,
+    `test/gaveld/share.{txt,want}`).
+- Gate and mutation validation:
+  - `test/gate.sh` adds 5 S13 lines (`tfhe rows: 5`, `tfhe refusals: 2`,
+    `tfhe io: 1`, `tfhe sim: 8 circuits, 12564 vectors, 0 mismatches`,
+    `share checks: 5 checked, 0 mismatches`) and updates `check refusals`
+    (194), `t1 rows` (51/13/9/8), `engine rows` (9), and `gaveld rows` (16);
+    S13 block + usage solo `1.90 s` CPU (`180.8 MiB`).
+  - u4c root-caused a 4 GiB tree RSS cap hit in `t1 rows` to Node `v23.10.0`
+    Liftoff allocating `8.71 GiB` compiling `admitT1` (identical in HEAD
+    and S13); USER ruled Option (b) switching `test/gate.sh` t1 node batches
+    to `--no-liftoff` (0.85 GiB `t1a`, 1.38 GiB `t1r`, superseding S9b
+    `D-u5-3`). Full u4 gate GREEN: 43 kept lines, `EXIT 0`, 0 warnings,
+    `774.1 s` children CPU (within 1080 s budget), `801.1 s` wall,
+    `1963536 kB` (`1.87 GiB`) peak tree RSS. u7 close gate GREEN:
+    `EXIT 0`, `CMP rc 0` vs the u4 kept lines (`07cae934`), 0 warnings,
+    `832.8 s` children CPU, `923.6 s` wall, `1865664 kB` (`1.78 GiB`)
+    peak tree RSS.
+  - S13 u5 copy-tree mutants: `30/30` KILLED, `0` SURVIVED (`T1..T12`
+    12/12 incl. 6/6 live `tfhetool` kills; `S1..S5` 5/5; `D1..D5` 5/5;
+    `G1..G3` 3/3; `N1..N5` 5/5 incl. 4/4 `nargo` kills).
+- Next is S14: T4, the Bristol Fashion circuits for WRK (`OI-47` also
+  remains open for S14). `docs/PLAN.md` section 12 has the rows S9b to
+  S13. The rest of the state is as at S12, below.
+
 ## State at S12
 
 - S12 adds T2, the Noir relation export (`docs/NOIR-RELATIONS.md`,

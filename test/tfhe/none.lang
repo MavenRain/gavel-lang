@@ -1,0 +1,2 @@
+-- S13 tfhe row: no closed Params def, so circuits = 0.
+def amt1 : Amount := amSucc amZero

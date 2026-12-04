@@ -9,6 +9,7 @@
 #include "front/lower.h"
 #include "front/noir.h"
 #include "front/report.h"
+#include "front/tfhe.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -21,6 +22,7 @@ typedef enum {
   CMD_BUILD,
   CMD_REPORT,
   CMD_NOIR,
+  CMD_TFHE,
 } Command;
 
 typedef struct {
@@ -32,6 +34,8 @@ typedef struct {
   const char *out_path;
   int runtime;
   int json;
+  uint32_t tfhe_bids;
+  uint32_t tfhe_bits;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
 } Options;
 
@@ -46,6 +50,7 @@ static const struct {
   {"build", CMD_BUILD},
   {"report", CMD_REPORT},
   {"noir", CMD_NOIR},
+  {"tfhe", CMD_TFHE},
 };
 
 static int usage(FILE *err) {
@@ -56,6 +61,7 @@ static int usage(FILE *err) {
         "       langc [--kit] build PROG -o OUT [--runtime]\n"
         "       langc [--kit] report PROG\n"
         "       langc [--kit] noir PROG\n"
+        "       langc [--kit] tfhe PROG [--bids M] [--bits W]\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n", err);
   return 2;
 }
@@ -80,6 +86,63 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
     i += is_out;
   }
   return opt->out_path != NULL ? 1 : diag_fail(diag, "USAGE", NULL, "build needs -o OUT");
+}
+
+static int parse_u32_range(const char *s, uint32_t lo, uint32_t hi, uint32_t *out) {
+  uint32_t v = 0u;
+  size_t i;
+  if (s[0] == '\0' || s[0] == '0')
+    return 0;
+  for (i = 0u; s[i] != '\0'; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < '0' || c > '9')
+      return 0;
+    if (v > (hi - (uint32_t)(c - '0')) / 10u)
+      return 0;
+    v = v * 10u + (uint32_t)(c - '0');
+  }
+  if (v < lo || v > hi)
+    return 0;
+  *out = v;
+  return 1;
+}
+
+static int parse_tfhe_one(int argc, char **argv, int *i, int *seen,
+                          uint32_t lo, uint32_t hi, const char *flag,
+                          uint32_t *out, Diag *diag) {
+  if (*seen)
+    return diag_fail(diag, "USAGE", NULL, "duplicate %s option", flag);
+  if (*i + 1 >= argc)
+    return diag_fail(diag, "USAGE", NULL, "%s needs a value", flag);
+  if (!parse_u32_range(argv[*i + 1], lo, hi, out))
+    return diag_fail(diag, "USAGE", NULL, "%s must be in %u..%u", flag, lo, hi);
+  *seen = 1;
+  *i += 1;
+  return 1;
+}
+
+static int parse_tfhe_arg(int argc, char **argv, int *i, Options *opt,
+                          int *seen_bids, int *seen_bits, Diag *diag) {
+  if (strcmp(argv[*i], "--bids") == 0)
+    return parse_tfhe_one(argc, argv, i, seen_bids, TFHE_BIDS_MIN, TFHE_BIDS_MAX,
+                          "--bids", &opt->tfhe_bids, diag);
+  if (strcmp(argv[*i], "--bits") == 0)
+    return parse_tfhe_one(argc, argv, i, seen_bits, TFHE_BITS_MIN, TFHE_BITS_MAX,
+                          "--bits", &opt->tfhe_bits, diag);
+  return diag_fail(diag, "USAGE", NULL, "unknown tfhe argument '%s'", argv[*i]);
+}
+
+static int parse_tfhe_options(int argc, char **argv, Options *opt, Diag *diag) {
+  int seen_bids = 0;
+  int seen_bits = 0;
+  int i;
+  opt->tfhe_bids = TFHE_BIDS_DEF;
+  opt->tfhe_bits = TFHE_BITS_DEF;
+  for (i = 3; i < argc; i++) {
+    if (!parse_tfhe_arg(argc, argv, &i, opt, &seen_bids, &seen_bits, diag))
+      return 0;
+  }
+  return 1;
 }
 
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
@@ -107,6 +170,8 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       return 1;
     case CMD_BUILD:
       return parse_build_options(argc, argv, opt, diag);
+    case CMD_TFHE:
+      return parse_tfhe_options(argc, argv, opt, diag);
   }
   return 0;
 }
@@ -145,6 +210,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_BUILD:
     case CMD_REPORT:
     case CMD_NOIR:
+    case CMD_TFHE:
       break;
   }
   out = fopen(opt->out_path, "wb");
@@ -189,6 +255,15 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
       }
 #endif
       return report_noir(&machine, stdout) ? 0 : 1;
+    case CMD_TFHE:
+#ifdef SIGPIPE
+      /* Report a closed pipe as an I/O error from the stream. */
+      if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        diag_fail(diag, "IO", "tfhe", "cannot ignore SIGPIPE");
+        return 1;
+      }
+#endif
+      return report_tfhe(&machine, opt->tfhe_bids, opt->tfhe_bits, stdout) ? 0 : 1;
     case CMD_IR:
     case CMD_ABI:
     case CMD_BUILD:

@@ -1,0 +1,9 @@
+-- REFUSE_BOUND (S13, Q-S13-4 (a)): a closed decryption share list with 1025 shares
+def sh0 : DecShare := decShare sz0 (commitment (hsOf sz0)) (shareProof g1Gen g2Gen g1Gen)
+def addSh : DecShares -> DecShares := fun (ds : DecShares) => dsCons sh0 ds
+def addSh4 : DecShares -> DecShares := fun (ds : DecShares) => addSh (addSh (addSh (addSh ds)))
+def addSh16 : DecShares -> DecShares := fun (ds : DecShares) => addSh4 (addSh4 (addSh4 (addSh4 ds)))
+def addSh64 : DecShares -> DecShares := fun (ds : DecShares) => addSh16 (addSh16 (addSh16 (addSh16 ds)))
+def addSh256 : DecShares -> DecShares := fun (ds : DecShares) => addSh64 (addSh64 (addSh64 (addSh64 ds)))
+def addSh1024 : DecShares -> DecShares := fun (ds : DecShares) => addSh256 (addSh256 (addSh256 (addSh256 ds)))
+def big : DecShares := addSh (addSh1024 dsNil)

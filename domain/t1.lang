@@ -29,3 +29,6 @@ def paramsAtT1 : (g : Flag) -> (p : Params) -> (a : Amendment) -> (c : Certifica
 -- verdict w gives replayed (inl unit) w hs. In a valid result, the Reason
 -- badCert has no meaning.
 def replayT1 : (hs : Handles) -> (rt : Root) -> (h : Handle) -> (c1 : Commitment) -> (e1 : EligibilityProof) -> (c2 : Commitment) -> (e2 : EligibilityProof) -> Replayed := fun (hs : Handles) (rt : Root) (h : Handle) (c1 : Commitment) (e1 : EligibilityProof) (c2 : Commitment) (e2 : EligibilityProof) => elim (fun (v : Verdict) => Replayed) (replayed (inr unit) badCert (hlCons h hs)) (fun (w : Reason) => replayed (inl unit) w hs) (slash rt h c1 e1 c2 e2)
+-- The S13 T1 entry (Q-S13-4 (a), Q-S1-4 (b), Q-S1-8 (a), Z5): verifies one
+-- TFHE decryption share proof via shareVrf, returning valid or invalid badProof.
+def shareVrfT1 : (a : AucID) -> (i : Size) -> (c : Commitment) -> (e : ShareProof) -> Verdict := fun (a : AucID) (i : Size) (c : Commitment) (e : ShareProof) => vdCheck (shareVrf a i c e) badProof valid

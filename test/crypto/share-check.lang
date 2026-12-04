@@ -1,0 +1,30 @@
+-- S13 (Q-S13-4 (a), Z5): threshold TFHE decryption share checks via checkShares.
+-- Uses the golden share proof (auc_id = 1, idx = 2, share_cm = hsOf 9) from test/crypto/g16.lang.
+def s1 : Size := szS sz0
+def s2 : Size := szS s1
+def s3 : Size := szS s2
+def s4 : Size := szS s3
+def s9 : Size := szS (szS (szS (szS (szS s4))))
+def sharePrfA : Pt1 := pt1 (fe 0x920dc933w 0xeee999f1w 0xd5f6400bw 0x4d464883w 0x8692767dw 0x284337daw 0x9b4f2f2bw 0x2c7d12ebw) (fe 0x7f62c87cw 0x3f93c354w 0x979650bew 0x5f5febcew 0x9168bcbfw 0x43f11fa3w 0x2d8ccdc8w 0x2ab2ea86w)
+def sharePrfB : Pt2 := pt2 (fp2 (fe 0xafe607efw 0x996c508aw 0x3bb0f724w 0x2107570ew 0xe13f11d6w 0x59a25756w 0x0f1cc2a9w 0x235fb23dw) (fe 0xe1b471bew 0x88ac5a90w 0x76b27ef6w 0x74a872ffw 0xb8a53c31w 0x752d2a72w 0x9c12099aw 0x04a3f9b6w)) (fp2 (fe 0x65dfd977w 0x91ee514ew 0x65cdf2e5w 0xd733e9e0w 0xa5b3f0dew 0xe7c1348fw 0x02d248faw 0x3061e11bw) (fe 0x8f34c05bw 0x2cd489a0w 0x0cbfb71ew 0x677a80b5w 0xcc4397daw 0xff154c71w 0xdb26d672w 0x0f77448dw))
+def sharePrfC : Pt1 := pt1 (fe 0xf1a98865w 0x2e7f16f9w 0x6e611668w 0x1e25682fw 0x39dadfabw 0x97424cd4w 0x3de47bf9w 0x0c09cc80w) (fe 0xfb6d1d0fw 0xee435c74w 0x43ad96cbw 0x8afe5e60w 0xda9cbe8cw 0xd192af30w 0x4131b26fw 0x164e4846w)
+def sharePrf : ShareProof := shareProof sharePrfA sharePrfB sharePrfC
+def shareCm : Commitment := commitment (hsOf s9)
+def auc1 : AucID := aucId s1
+def p0 : Party := party fxKey1
+def p1 : Party := party fxKey2
+def p2 : Party := party fxKey3
+def p3 : Party := party fxKey4
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+def comT1 : Committee := committee members s1 sz0 refl refl
+def comT2 : Committee := committee members s2 sz0 refl refl
+def prT1 : Params := params firstPrice amZero comT1 s3 (slot sz0) (height s1) (height s2) refl refl
+def prT2 : Params := params firstPrice amZero comT2 s3 (slot sz0) (height s1) (height s2) refl refl
+def dsValid : DecShare := decShare s2 shareCm sharePrf
+def dsBadIdx : DecShare := decShare s3 shareCm sharePrf
+def dsOut : DecShare := decShare s4 shareCm sharePrf
+def shOk : Verdict := checkShares prT1 auc1 (dsCons dsValid dsNil)
+def shBadIdx : Verdict := checkShares prT1 auc1 (dsCons dsBadIdx dsNil)
+def shOutRange : Verdict := checkShares prT1 auc1 (dsCons dsOut dsNil)
+def shEmpty : Verdict := checkShares prT1 auc1 dsNil
+def shDup : Verdict := checkShares prT2 auc1 (dsCons dsValid (dsCons dsValid dsNil))

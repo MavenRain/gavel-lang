@@ -1,6 +1,6 @@
 mod kat;
 
-use gavel::{LWE_B, LWE_N, LWE_Q, r_share};
+use gavel::{LWE_B, LWE_N, LWE_Q, TFHE_LWE_B, TFHE_LWE_N, TFHE_LWE_Q, r_share};
 
 fn main(
     auc_id: pub Field,
@@ -271,4 +271,12 @@ fn idx_bad() {
         kat::K_POS,
         kat::D_POS,
     );
+}
+
+#[test]
+fn tfhe_params_in_range() {
+    assert(TFHE_LWE_N <= 65536);
+    assert(TFHE_LWE_Q >= 2);
+    assert(TFHE_LWE_Q <= 0x10000000000000000);
+    assert((TFHE_LWE_B as u128) < TFHE_LWE_Q);
 }

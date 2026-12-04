@@ -181,6 +181,7 @@ bound-sealed.lang REFUSE_BOUND
 bound-handles.lang REFUSE_BOUND
 bound-ballots.lang REFUSE_BOUND
 bound-cert.lang REFUSE_BOUND
+dec-shares-bound.lang REFUSE_BOUND
 word-type.lang REFUSE_WORD
 word-op.lang REFUSE_WORD
 fe-mul-c.lang REFUSE_WORD

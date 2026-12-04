@@ -55,10 +55,14 @@ Poseidon over BN254 `Fr`, OI-8) and defines:
 - `hs_msg` domain tags (`Field`): `TAG_LEAF = 3`, `TAG_NODE = 4`,
   `TAG_HANDLE = 5`, `TAG_COMMIT = 6`, `TAG_SECRET = 7`, `TAG_BID = 8`,
   `TAG_SHARE = 10`, `TAG_KEY = 11`, `TAG_CT = 12`. Tag `9` is unused.
-- Bounds and test defaults: `DEPTH: u32 = 8`, `BIDS_M: u32 = 8`,
+- Bounds and fast test profile: `DEPTH: u32 = 8`, `BIDS_M: u32 = 8`,
   `LWE_N: u32 = 8`, `LWE_Q: u128 = 4294967296` (2^32),
-  `LWE_B: u64 = 1024` (2^10). `LWE_*` are S12 test defaults until S13
-  fixes the TFHE parameters (Q-S12-2 (a), Q-S12-7 (a), OI-16).
+  `LWE_B: u64 = 1024` (2^10) (Q-S12-2 (a), Q-S12-7 (a), Q-S13-3 (a)).
+- Production CGGI 128-bit TFHE parameters (S13, Q-S13-3 (a), OI-16 closed,
+  `docs/TFHE-CIRCUIT.md`): `TFHE_LWE_N: u32 = 918`,
+  `TFHE_LWE_Q: u128 = 18446744073709551616` (2^64),
+  `TFHE_LWE_B: u64 = 70368744177664` (2^46; fits `n <= 1024` under
+  `Delta/2 = 2^58`, keygen `EXTERNAL`).
 
 For each closed `Params` definition `P` in definition order (Q-S12-8 (a)):
 `pub global RULE_<P>: u8` (`0` for `firstPrice`, `1` for `secondPrice`),
@@ -138,7 +142,7 @@ Four packages under `noir/`, all with `compiler_version = ">=1.0.0"`:
 `src/lib.nr` = `langc noir test/noir/auction.lang`, no tests) and bin
 packages `noir/elig`, `noir/outcome`, `noir/share` (depend only on
 `gavel = { path = "../gavel" }`; hand-written `src/main.nr` plus
-generated `src/kat.nr` and `Prover.toml`, 6 KAT files total). The 37
+generated `src/kat.nr` and `Prover.toml`, 6 KAT files total). The 38
 Noir tests are:
 
 - `noir/elig` (7): `honest`, `honest2` (matches S8b `elig2`, `tx = 14`),
@@ -147,11 +151,12 @@ Noir tests are:
   `fp_at_reserve`, `no_sale_low`, `no_sale_empty`; `should_fail`:
   `sale_uses_no_sale_encoding`, `tie_late`, `price_bad`, `cm_bad`,
   `count_big`, `rule_2`, `low_as_sale`.
-- `noir/share` (16): `share_pos`, `share_neg`, `share_edge`;
-  `should_fail`: `q_1`, `q_big`, `bnd_q`, `a_range`, `s_range`,
-  `b_range`, `d_range`, `noise_neg`, `noise_hi` (`e = 2^128 - bnd`,
-  isolating `eb.assert_max_bit_size::<65>()`), `noise_pos`, `k_wrap`,
-  `eq_bad`, `idx_bad`.
+- `noir/share` (17): `share_pos`, `share_neg`, `share_edge`,
+  `tfhe_params_in_range` (S13: checks `TFHE_LWE_N/Q/B` against `r_share`
+  parameter guards); `should_fail`: `q_1`, `q_big`, `bnd_q`, `a_range`,
+  `s_range`, `b_range`, `d_range`, `noise_neg`, `noise_hi`
+  (`e = 2^128 - bnd`, isolating `eb.assert_max_bit_size::<65>()`),
+  `noise_pos`, `k_wrap`, `eq_bad`, `idx_bad`.
 
 ## KAT generator (cryptotool noirkat)
 
@@ -184,6 +189,10 @@ do-not-edit header comment.
 - Review validation with the no-sale guard: all four packages pass
   `nargo check`, all 37 tests pass, and all three bin packages produce
   witnesses from their `Prover.toml` files.
+- S13 offline `nargo 1.0.0` validation (u3, temp copy, dead proxy): 14/14
+  checks exit `0`, 0 warnings, `38/38` tests (elig 7, outcome 14, share 17
+  including `tfhe_params_in_range`), 3/3 `execute`, ACIR/Brillig `elig`
+  7595/0, `outcome` 10241/17, `share` 13336/8, peak 234 MiB max RSS.
 - S8b cross-check (u3): S8b `test/noir/elig/Prover.toml` = `honest`,
   `test/noir/elig2/Prover.toml` = `honest2`, and `noir/elig/Prover.toml`
   = `honest` (9 keys each, 0 mismatches).
@@ -251,9 +260,10 @@ recounted from 28 because `r_share` has 13 assert lines):
 - `OI-8`: circomlib Poseidon (width 3, alpha 5, R_F 8, R_P 57),
   `hs_msg(t, x, y) = poseidon2(t, poseidon2(x, y))`, depth 8; S8b tags
   3 to 7 extended at S12 with tags 8, 10, 11 and 12 (tag 9 unused).
-- `OI-16`: TFHE parameters, share noise bound and threshold keygen are
-  fixed at S13 (keygen is EXTERNAL); S12 uses defaults `LWE_N = 8`,
-  `LWE_Q = 2^32`, `LWE_B = 2^10`.
+- `OI-16`: CLOSED at S13 (`Q-S13-3 (a)`, `docs/TFHE-CIRCUIT.md`). Production
+  CGGI 128-bit globals `TFHE_LWE_N = 918`, `TFHE_LWE_Q = 2^64`,
+  `TFHE_LWE_B = 2^46` (keygen `EXTERNAL`) are emitted alongside the fast
+  test profile `LWE_N = 8`, `LWE_Q = 2^32`, `LWE_B = 2^10`.
 - `OI-39`: S8b Groth16 keys in `domain/domain.lang` and `test/noir/`
   stay test-only (fixed phase-2 entropy; stub outcome and share
   circuits); S12 adds the real T2 Noir relations in `noir/`.
@@ -261,4 +271,5 @@ recounted from 28 because `r_share` has 13 assert lines):
   encodes `noSale` as `winner = 0, price = 0` (Q-S12-6 (a)).
 - `OI-47` (renumbered from `OI-45` at S12 s7, Q-S12-9 (a)): `noir/outcome`
   exposes 4 publics (`auc_id`, `winner`, `price`, `bids_cm`) while guest
-  `outcomeVrf` takes 3 (`auc_id`, `winner`, `price`); kept open until S13.
+  `outcomeVrf` takes 3 (`auc_id`, `winner`, `price`); kept open for S14
+  (S13 did not change guest `outcomeVrf`).

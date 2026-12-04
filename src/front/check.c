@@ -4321,6 +4321,8 @@ static int amount_read(const Machine *m, const Core *type, const Core *body) {
 #define BALLOT_BOUND 1024u
 /* Q-S9b-u4a-3: the largest closed certificate. */
 #define CERTIFICATE_BOUND 1024u
+/* Q-S13-4 (a): the largest closed decryption share list. */
+#define DEC_SHARE_BOUND 1024u
 
 /* The bounded list families of a guest program: the family, its two
    constructors, the bound and the REFUSE_BOUND text. */
@@ -4338,6 +4340,7 @@ static const struct {
   {"Handles", "hlNil", "hlCons", HANDLE_BOUND, "handle list with more than 1024 handles", "an open list passes and the T1 entry bounds it; Q-S6-7 (a)"},
   {"Ballots", "blNil", "blCons", BALLOT_BOUND, "ballot list with more than 1024 ballots", "an open list passes and the T1 entry bounds it; Q-S7-10 (a)"},
   {"Certificate", "ctNil", "ctCons", CERTIFICATE_BOUND, "certificate with more than 1024 entries", "an open certificate passes and the T1 entry bounds it; Q-S9b-u4a-3"},
+  {"DecShares", "dsNil", "dsCons", DEC_SHARE_BOUND, "decryption share list with more than 1024 shares", "an open share list passes and the T1 entry bounds it; Q-S13-4 (a)"},
 };
 
 /* S9a (D4): the bound of the list family FAMILY, or 0 (no bound). */

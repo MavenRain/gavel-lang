@@ -7,11 +7,12 @@
  * G = `B:H,H,...`. B is a decimal byte offset (a multiple of 8). Each H is
  * one u64 word in 1 to 16 hex digits. The first record is `params`, with B
  * relative to the Params image. The other records are `amend`, `slash`,
- * `admit`, `release` or `outcome`, with B absolute in the entry call and
- * inside the field span of the kind (Q-S10-13 (a)). An outcome record has
- * 2 decimal call args before its groups: `outcome FLAG RESERVE G ...`
- * (1 to 19 digits each). Release and outcome are standalone: they change
- * no state (Q-S10-18 (a)). Before each call, gaveld clears all the memory
+ * `admit`, `release`, `outcome` or `share`, with B absolute in the entry call
+ * and inside the field span of the kind (Q-S10-13 (a), Q-S13-4 (a)). An
+ * outcome record has 2 decimal call args before its groups: `outcome FLAG
+ * RESERVE G ...` (1 to 19 digits each). Release, outcome and share are
+ * standalone: they change no state (Q-S10-18 (a), Q-S13-4 (a)). Before each
+ * call, gaveld clears all the memory
  * (as test/enginetool.c does for a slot call) and writes the state words
  * and the groups of the record.
  *
@@ -32,11 +33,12 @@ enum {
   PAT_G = 64, PAT_P = 72, PAT_LO = 131216, PAT_IMAGE = 794864,
   RP_HS = 64, RP_LO = 65608, RP_IMAGE = 66888,
   AD_P = 64, AD_HS = 131208, AD_LO = 196752, AD_END = 525160,
-  RL_LO = 64, RL_END = 1130664, OC_LO = 64, OC_END = 8264, KIND_COUNT = 6,
+  RL_LO = 64, RL_END = 1130664, OC_LO = 64, OC_END = 8264,
+  SH_LO = 64, SH_END = 656, KIND_COUNT = 7,
   REASON_COUNT = 8, ENTRY_MAX = 4096, POOL_MAX = 1 << 20,
   GROUP_MAX = 1 << 16, LINE_CAP = 1 << 21
 };
-typedef enum { KIND_PARAMS, KIND_AMEND, KIND_SLASH, KIND_ADMIT, KIND_RELEASE, KIND_OUTCOME } Kind;
+typedef enum { KIND_PARAMS, KIND_AMEND, KIND_SLASH, KIND_ADMIT, KIND_RELEASE, KIND_OUTCOME, KIND_SHARE } Kind;
 typedef enum { STEP_VALID, STEP_INVALID, STEP_STOP, STEP_REFUSED, STEP_WORDS, STEP_ERROR } Step;
 typedef struct { uint64_t off; uint32_t first; uint32_t count; } Group;
 typedef struct { Kind kind; uint32_t first; uint32_t count; uint64_t arg[2]; } Record;
@@ -45,7 +47,8 @@ typedef struct { const char *name; const char *entry; uint64_t lo; uint64_t hi; 
 static const KindInfo kinds[KIND_COUNT] = {
   {"params", NULL, 0, P_BYTES}, {"amend", "paramsAtT1", PAT_LO, PAT_IMAGE},
   {"slash", "replayT1", RP_LO, RP_IMAGE}, {"admit", "admitT1", AD_LO, AD_END},
-  {"release", "releaseT1", RL_LO, RL_END}, {"outcome", "outcomeT1", OC_LO, OC_END}};
+  {"release", "releaseT1", RL_LO, RL_END}, {"outcome", "outcomeT1", OC_LO, OC_END},
+  {"share", "shareVrfT1", SH_LO, SH_END}};
 static const char *const reasons[REASON_COUNT] = {"badCert", "badProof",
   "late", "early", "slashed", "notAccepted", "wrongHeight", "malformed"};
 
@@ -268,6 +271,19 @@ static Step step_outcome(Engine *e, unsigned fn, const Record *r, uint64_t w[3])
   return settle(ok, status, got ? STEP_WORDS : STEP_ERROR, STEP_ERROR);
 }
 
+/* No state words; out words are the Verdict tag (0 valid, 1 invalid) and
+ * the Reason (Q-S13-4 (a)). */
+static Step step_share(Engine *e, unsigned fn, const Record *r, uint64_t *why) {
+  static const Step tagged[2] = {STEP_VALID, STEP_INVALID};
+  uint64_t status = 9, tag = 9;
+  int ok = clear_memory(e) && put_groups(e, r)
+    && engine_call(e, fn, NULL, 0, &status) == ENGINE_OK;
+  int got = ok && status == 0 && engine_word(e, 0, &tag) && engine_word(e, 8, why)
+    && (tag == 0 || (tag == 1 && *why < REASON_COUNT));
+  fault = ok ? "bad status or result words" : NULL;
+  return settle(ok, status, got ? tagged[tag] : STEP_ERROR, STEP_ERROR);
+}
+
 static void print_step(const Engine *e, uint32_t n, Kind k, Step s, uint64_t why, const uint64_t w[3]) {
   switch (s) {
   case STEP_VALID:
@@ -320,6 +336,9 @@ static int run_fold(Engine *e, const unsigned fn[KIND_COUNT]) {
     case KIND_OUTCOME:
       s = step_outcome(e, fn[KIND_OUTCOME], r, w);
       break;
+    case KIND_SHARE:
+      s = step_share(e, fn[KIND_SHARE], r, &why);
+      break;
     }
     print_step(e, i, r->kind, s, why, w);
   }
@@ -328,7 +347,7 @@ static int run_fold(Engine *e, const unsigned fn[KIND_COUNT]) {
 
 int main(int argc, char **argv) {
   static Engine e;
-  unsigned fn[KIND_COUNT] = {0, 0, 0, 0, 0, 0};
+  unsigned fn[KIND_COUNT] = {0, 0, 0, 0, 0, 0, 0};
   size_t size = 0;
   unsigned char *bytes = NULL;
   FILE *f = argc == 3 ? fopen(argv[2], "r") : NULL;

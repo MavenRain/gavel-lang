@@ -521,6 +521,38 @@ price out of the message) and A3 (the tag 3 to 1) are KILLED by
 
 The oracle has 581 rows at S8c.
 
+## Decryption share checks (S13)
+
+S13 adds threshold TFHE decryption share verification (`docs/TFHE-CIRCUIT.md`,
+Q-S13-4 (a), Q-S1-4 (b), Q-S1-8 (a)):
+
+| Kind | Names |
+|---|---|
+| Families | `DecShare` (`decShare`), `DecShares` (`dsNil`, `dsCons`; closed bound `DEC_SHARE_BOUND = 1024`) |
+| Functions | `dsHas`, `dsCountFrom`, `checkShares` |
+| T1 entry | `shareVrfT1` in `domain/t1.lang` (`592` slot bytes `[64, 656)`, `out 2`) |
+
+`DecShare` carries a 0-based committee member index `dsIdx`, commitment
+`dsCommit`, and `ShareProof` `dsProof`. A closed `DecShares` value with more
+than 1024 entries refuses with `REFUSE_BOUND` (`src/front/check.c`,
+`test/check/dec-shares-bound.lang`); an open list passes and T1 entries
+bound inputs.
+
+`dsHas a idx ds` checks whether `ds` contains a share with `dsIdx = idx`
+that passes `shareVrf a idx (dsCommit s) (dsProof s)`. `dsCountFrom a
+members sz0 ds` walks committee indices `0 .. n - 1` so each distinct
+committee member counts at most once (out-of-range indices and duplicate
+valid entries cannot inflate the count). `checkShares p a ds` returns
+`valid` iff the count is at least `cmT (prCommittee p)`, else
+`invalid badProof`.
+
+`test/crypto/share-check.lang` has the 5 eval rows (`shOk` -> `valid`;
+`shBadIdx`, `shOutRange`, `shEmpty`, `shDup` -> `invalid badProof`). Adding
+these defs changed the `test/crypto/crypto.lang` check time by `+0.01 s`
+CPU (`0.13 s -> 0.14 s`, `OI-45`). `shareVrfT1` wraps `shareVrf` for
+`test/ir/t1-rows.txt`, `build/enginetool`, and `build/gaveld` (`share`
+records, `test/gaveld/share.{txt,want}`).
+
 ## The IR test families
 
 S3 adds `Tree`, `Signal`, `Window`, `Hop` and `Echo` from permit-lang

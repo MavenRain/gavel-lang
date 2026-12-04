@@ -167,25 +167,46 @@ pending). The next slice is S9: the Wasm module with the prelude.
   5 bytes-only gate rows (`test/noir/`). Mutants (u5): C/KAT 10/10
   testable KILLED + 2 NOT TESTABLE (`C11`, `C12`); Noir emitter 26/27
   KILLED, 1 SURVIVED (`D10` `assert(N <= 65536)` in `lib.nr`).
-- The gate (S12): 38 examples, 18 parse refusals, 193 check refusals, 10
+- S13: T3, the TFHE Boolean compare circuit export, static depth bound
+  (F1), and threshold decryption share checks (`docs/TFHE-CIRCUIT.md`,
+  Q-S13-1 to Q-S13-6 (a)): `langc [--kit] tfhe PROG [--bids M] [--bits W]`
+  (`src/front/tfhe.c`, `src/front/tfhe.h`, `src/main.c`) emits RFC 8785
+  JCS JSON Lines with pinned CGGI 128-bit parameters (`OI-16` closed,
+  keygen `EXTERNAL`, also emitted as `TFHE_LWE_N/Q/B` in `src/front/noir.c`
+  and checked by `tfhe_params_in_range` in `noir/share/src/main.nr`, 38
+  offline `nargo 1.0.0` tests, 0 warnings), balanced tournament tree and
+  prefix comparator, static depth bound `B(rule, M, W)`, and `REFUSE_DEPTH`
+  on reserve overflow or `gate_count > 65536`; `build/tfhetool`
+  (`test/tfhetool.c`) independently verifies JCS/schema/depth and runs
+  64-way bit-parallel clear simulation (8 circuits, 12564 vectors, 0
+  mismatches); guest `DecShare`/`DecShares` (`DEC_SHARE_BOUND = 1024` in
+  `src/front/check.c`) and `checkShares` (`test/crypto/share-check.lang`,
+  5 evals), T1 `shareVrfT1` (`domain/t1.lang`, 592 slot bytes `64..656`),
+  and `gaveld` `KIND_SHARE` (`host/gaveld.c`, `test/gaveld/share.{txt,want}`).
+  `test/gate.sh` t1 node batches switch from `--liftoff --no-wasm-tier-up`
+  to `--no-liftoff` (u4c Option (b) ruling, superseding S9b D-u5-3).
+  Mutants (u5): 30 of 30 KILLED, 0 SURVIVED.
+- The gate (S13): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
   rows, 4 engine refusals, 10 spine evals, 51 Wasm modules valid, 4315
   differential cases with 0 mismatches, 1568 kernel wasmtime cases with 0
-  mismatches, 49 differential and 13 golden T1 rows with 0 mismatches (8
-  abi and 7 ir rows), 8 engine rows with 0 mismatches, 15 gaveld rows
+  mismatches, 51 differential and 13 golden T1 rows with 0 mismatches (9
+  abi and 8 ir rows), 9 engine rows with 0 mismatches, 16 gaveld rows
   with 0 mismatches, 8 demo rows with 0 mismatches, 5 report rows, 3
   report write-error rows, 5 JSON escape rows, 2 noir rows, 1 noir
-  refusal, 1 noir package row, 1 noir io row, 6 noir kat rows, 47
-  differential and 7 golden slot rows with 0 mismatches (17 abi, 6 ir and
-  2 locals rows); the review, domain and path regressions. Each
-  differential module passes `build/notraptool`.
+  refusal, 1 noir package row, 1 noir io row, 6 noir kat rows, 5 tfhe
+  rows, 2 tfhe refusals, 1 tfhe io row, 8 tfhe sim circuits (12564 vectors,
+  0 mismatches), 5 share checks with 0 mismatches, 47 differential and 7
+  golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
+  the review, domain and path regressions. Each differential module passes
+  `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S13 to S22: the rest of the targets T3 to T4, `gaveld` member mode,
-   A1 to A7 and the close. S9a lowers `outcome` with no crypto
+1. S14 to S22: target T4, `gaveld` member mode, A1 to A7 and the close.
+   S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
    Wasm kernels (Q-S9-4 (a)). S9c lowers `paramsAtT1` and `replayT1`, the
@@ -195,7 +216,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
    D8 (`docs/host/README.md`, gaveld). S11 adds T5, `langc report`, the
    RFC 8785 JSON/JCS layer and `docs/REPORT-JSON.md`. S12 adds T2,
    `langc noir`, the `noir/` packages, `cryptotool noirkat` and
-   `docs/NOIR-RELATIONS.md`. S13 comes next.
+   `docs/NOIR-RELATIONS.md`. S13 adds T3, `langc tfhe`, `build/tfhetool`,
+   the pinned CGGI 128-bit parameters (`OI-16` closed), decryption share
+   checks (`checkShares`, `shareVrfT1`, `gaveld` `share`) and
+   `docs/TFHE-CIRCUIT.md`. S14 comes next.
 
 ## Known limits
 
@@ -264,7 +288,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   1113.3 s of children CPU (1368.6 s wall, 2831696 kB peak tree RSS,
   +33.3 s over 1080 s while two other repo gates ran; cause not measured;
   USER accepted), and the S12 Noir block alone took 1.29 s CPU (1.35 s
-  real, 183 MB max RSS).
+  real, 183 MB max RSS). At S13, the S13 block + usage solo took 1.90 s
+  CPU (2.69 s real, 180.8 MiB max RSS); u4c root-caused a 4 GiB tree RSS
+  cap hit in `t1 rows` to Node `v23.10.0` Liftoff allocating 8.71 GiB
+  compiling `admitT1` (identical in HEAD and S13), and USER ruled Option
+  (b) switching `test/gate.sh` t1 node batches to `--no-liftoff` (0.85 GiB
+  `t1a`, 1.38 GiB `t1r`); the S13 u4 full gate took 774.1 s of children
+  CPU (801.1 s wall, 1963536 kB peak tree RSS, within 1080 s budget),
+  and the S13 u7 close gate took 832.8 s of children CPU (923.6 s wall,
+  1865664 kB peak tree RSS, CMP rc 0 against the u4 kept lines).
 - An open committee passes the check at any size. The T1 entry bounds it
   (OI-26).
 - G3 sets no upper law on ta. A ta above n - f stops the amendments by
@@ -280,7 +312,8 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `g16Verify` uses `pairCheckC` (OI-38). No gate row runs the pairing in
   Wasm (OI-17).
 - `Sealed` is the clear denotation of the ciphertext and the shares until
-  S13 and S14 (OI-31).
+  S14 (OI-31; S13 adds the T3 TFHE compare circuit and decryption share
+  checks).
 - A release is outside the Log (OI-35). The Log and `Verdicts` have no
   bound; only `Ballots` has one. The T1 step entries take no log list,
   so no T1 entry bounds the log (OI-36).
@@ -304,18 +337,21 @@ program. `src/front/lower.c` lowers a checked definition to the IR
 `src/front/report.c` collects closed `Params`, `Outcome` and `Log` facts
 and writes RFC 8785 (JCS) JSON Lines through `src/jsonout.c`,
 `host/jsonin.c` and `host/jcs.c`. `src/front/noir.c` exports closed
-`Params` globals and the T2 Noir relations `r_elig`, `r_outcome` and
-`r_share` using `report_params` in `src/front/report.c`. `src/main.c`
-holds the commands.
+`Params` globals, production `TFHE_LWE_*` globals and the T2 Noir
+relations `r_elig`, `r_outcome` and `r_share` using `report_params` in
+`src/front/report.c`. `src/front/tfhe.c` exports T3 TFHE Boolean compare
+circuits with static F1 depth bounds and pinned CGGI parameters in RFC
+8785 (JCS) JSON Lines. `src/main.c` holds the commands.
 
 `gen/embed.c` copies `domain/domain.lang` into `build/domain.c` at build
 time, so the domain is part of `build/langc`.
 
 `test/gate.sh` runs the examples and the rows in `test/parse/`,
 `test/check/` and `test/eval/` against their `expect.txt` files, the
-IR, Wasm, differential, engine, `gaveld`, demo, `test/report/` and
-`test/noir/` rows, plus `build/reporttool`, `build/jsontool` and
-`build/cryptotool noirkat`. `build/notraptool` checks
+IR, Wasm, differential, engine, `gaveld`, demo, `test/report/`,
+`test/noir/`, `test/tfhe/` and `test/crypto/share-check.lang` rows, plus
+`build/reporttool`, `build/jsontool`, `build/cryptotool noirkat` and
+`build/tfhetool`. `build/notraptool` checks
 each built Wasm module for a trap form.
 `test/review.sh` runs the review regressions. `build/fronttool` runs the
 domain regressions and `build/pathtool` the path regressions.

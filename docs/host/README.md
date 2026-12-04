@@ -10,29 +10,30 @@ TinyCC builds it.
 These files make the language and its Wasm target:
 
 - the front end: `src/front/` (including `report.c`, `report.h`,
-  `noir.c`, `noir.h`), `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
-  `src/main.c`
+  `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`), `src/ir.h`, `src/target.h`,
+  `src/jsonout.c`, `src/jsonout.h` and `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/`
-- the host engine, `gaveld` (S10) and JCS/JSON layer (S11):
+- the host engine, `gaveld` (S10, S13 `share`) and JCS/JSON layer (S11):
   `host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`,
   `host/gaveld.c`, `host/jsonin.c`, `host/jsonin.h`, `host/jcs.c` and
   `host/jcs.h`
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
-  `test/report/`, `test/noir/`, `test/review.sh`, `test/fronttool.c`,
-  `test/pathtool.c`, `test/notraptool.c`, `test/enginetool.c`,
-  `test/reporttool.c`, `test/jsontool.c` and `test/cryptotool.c`
-- the T2 Noir packages (S12): `noir/gavel/` (the `langc noir` text of
-  `test/noir/auction.lang`), `noir/elig/`, `noir/outcome/` and
-  `noir/share/` (`nargo` tests and KAT files)
+  `test/report/`, `test/noir/`, `test/tfhe/`, `test/review.sh`,
+  `test/fronttool.c`, `test/pathtool.c`, `test/notraptool.c`,
+  `test/enginetool.c`, `test/reporttool.c`, `test/jsontool.c`,
+  `test/tfhetool.c` and `test/cryptotool.c`
+- the T2 Noir packages (S12, S13 `TFHE_LWE_*`): `noir/gavel/` (the
+  `langc noir` text of `test/noir/auction.lang`), `noir/elig/`,
+  `noir/outcome/` and `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host, report and Noir docs: `docs/host/README.md`,
+- the host, report, Noir and TFHE docs: `docs/host/README.md`,
   `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
-  `docs/NOIR-RELATIONS.md` and `formers/tcc-wasm.md`
+  `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -46,12 +47,13 @@ make check-clang
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
 `build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
-JCS/JSON layer), `build/reporttool`, `build/jsontool` and the front,
-path, notrap and crypto tools with `tcc -std=c99 -Wall -Werror`, and
-builds `build/enginetool` and `build/gaveld` with
-`cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost` (Q-S10-9 (a)). The domain
-is part of `build/langc`. `check-clang` checks all C sources (with
-`-Ihost` for `langc`, `jsontool`, the engine and `gaveld`) with
+JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`
+and the front, path, notrap and crypto tools with
+`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool` and
+`build/gaveld` with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
+(Q-S10-9 (a)). The domain is part of `build/langc`. `check-clang` checks
+all C sources (with `-Ihost` for `langc`, `jsontool`, `tfhetool`, the
+engine and `gaveld`) with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
@@ -298,7 +300,7 @@ or 2097152 bytes per line).
 Each record has the form `KIND G G ...` (space-separated), where each
 group `G` is `B:H,H,...`: `B` is a decimal byte offset (a multiple of 8)
 inside the field span of `KIND`, and each `H` is one `u64` word in 1 to 16
-hex digits. The 6 kinds are:
+hex digits. The 7 kinds are:
 
 - `params`: must be record 1 (and only record 1); `B` is relative to the
   16393-word `Params` image (`[0, 131144)`). It sets the start `p_img`,
@@ -325,6 +327,10 @@ hex digits. The 6 kinds are:
   each) before groups in `[64, 8264)`. Calls `outcomeT1` with
   `(FLAG, RESERVE)`, reads out words `W0`, `W1`, `W2` at bytes 0, 8 and
   16, and prints `N outcome W0 W1 W2` in decimal.
+- `share`: standalone (no state written or changed, S13 Q-S13-4 (a)); calls
+  `shareVrfT1` with groups in `[64, 656)`. At status 0, reads out words at
+  bytes 0 and 8 (`0` = `valid`, `1` = `invalid REASON`) and prints
+  `N share valid` or `N share invalid REASON`.
 
 The 8 `REASON` names are `badCert`, `badProof`, `late`, `early`,
 `slashed`, `notAccepted`, `wrongHeight` and `malformed`. Status 1 on any
@@ -348,8 +354,8 @@ fits.
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
-lines, the S11 report lines and the S12 Noir lines. `docs/STATUS.md`
-(Implemented) gives all counts of today:
+lines, the S11 report lines, the S12 Noir lines and the S13 TFHE/share
+lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -369,8 +375,8 @@ lines, the S11 report lines and the S12 Noir lines. `docs/STATUS.md`
 | `wasm: 33 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
 | `differential: 998 cases, 0 mismatches` | node and `langc eval` agree on every grid case; a `trap` fails |
 | `engine refusals: 4 checked` | `build/enginetool` refuses `big` (8 MiB + 1 zero bytes), `badid` (section id 14), `test/engine/pages.wat` and `test/engine/unbound.wat`, each with exit 1 |
-| `engine rows: 8 checked, 0 mismatches` | `build/enginetool` matches node on 8 T1 rows (one per T1 entry: 7 D rows plus the `slashT1` G row) |
-| `gaveld rows: 15 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/gaveld/*.want` (4 closed-log cases and 11 malformed cases) |
+| `engine rows: 9 checked, 0 mismatches` | `build/enginetool` matches node on 9 T1 rows (one per T1 entry: 8 D rows including `shareVrfT1` plus the `slashT1` G row) |
+| `gaveld rows: 16 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/gaveld/*.want` (4 closed-log cases, 11 malformed cases and `share`) |
 | `demo rows: 8 checked, 0 mismatches` | `build/gaveld` on `t1r.wasm` matches `test/demo/D1.want` to `D8.want` |
 | `report rows: 5 checked` | `build/langc report` matches `test/report/*.json` on 4 golden rows and refuses `test/report/refused.lang` with `REFUSE_CENSOR` and 0 stdout bytes |
 | `report write errors: 3 checked` | `build/reporttool` checks `langc report` on `test/report/params.lang` with writable stdout (exit 0), read-only stdout (exit 1), and a closed pipe (exit 1) |
@@ -380,6 +386,11 @@ lines, the S11 report lines and the S12 Noir lines. `docs/STATUS.md`
 | `noir package: 1 checked` | `noir/gavel/src/lib.nr` is the `langc noir` text of `test/noir/auction.lang` |
 | `noir io: 1 checked` | `langc noir` with a closed stdout exits 1 with an `IO` diagnostic |
 | `noir kat: 6 checked` | `build/cryptotool noirkat DIR` writes the 6 KAT files of `noir/elig/`, `noir/outcome/` and `noir/share/` byte for byte |
+| `tfhe rows: 5 checked` | `langc tfhe` matches `test/tfhe/{auction,zero,none,small2,small3}.jsonl` byte for byte |
+| `tfhe refusals: 2 checked` | `langc tfhe` refuses `resbig` (`reserve >= 2^W`) and `gatecap` (`gate_count > 65536`) with `REFUSE_DEPTH`, exit 1 and 0 stdout bytes |
+| `tfhe io: 1 checked` | `langc tfhe` with a closed stdout exits 1 with an `IO` diagnostic |
+| `tfhe sim: 8 circuits, 12564 vectors, 0 mismatches` | `build/tfhetool` checks JCS, schema, F1 depth bound and clear Boolean simulation on all 5 `test/tfhe/*.jsonl` goldens |
+| `share checks: 5 checked, 0 mismatches` | `langc --kit eval` checks the 5 `checkShares` rows in `test/crypto/share-check.lang` |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
