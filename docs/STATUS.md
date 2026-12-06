@@ -204,7 +204,36 @@ pending). The next slice is S9: the Wasm module with the prelude.
   mismatches). Mutants (u5): 34 of 35 KILLED, 1 SURVIVED (`V4` weakened
   `parse_gate_2in` DAG rejection guard, deliberate test gap under
   `Q-S14-4 (b)` no negative parser rows).
-- The gate (S14): 38 examples, 18 parse refusals, 194 check refusals, 10
+- S14b: T4 part 2, the in-module WRK authenticated garbling party program
+  (`docs/WRK-PROTOCOL.md`, Q-S14b-1 to Q-S14b-8, closing `OI-15` and `OI-31`,
+  updating `OI-41`): WRK prelude and concrete share types (`WrkCode`,
+  `Block128`, `PeerBlocks`, `PeerBits`, `ABit`, `ATriple`, `GarbledRow`,
+  `GarbledGate`, `WrkWire`, `Word32`) in `domain/domain.lang` (lines 1967-2932,
+  `Sealed` untouched for T1 replay, check-time loop gating
+  `wrkGateBlk`/`wrkGateW32`); dedicated `domain/wrk.lang` module (`1,859,248 B`,
+  34 pure exports, `0` Wasm imports, `44` Wasm functions, `2` Wasm pages,
+  `build/notraptool` `0` traps, `domain/t1.lang` unchanged at `7,569,350 B`)
+  implementing Stage 0 init, Stage 1 Chou-Orlandi Base OT on BN254 G1 (`ptMulC`
+  + `keccakFC`), Stage 2 KOS15 COT (4-chunk `sdExpand` ChaCha20 PRG, `32x32`
+  tiled transpose, `GF(2^128)` check), Stage 3 `LaAND`/`aAND` + coin-flip
+  bucketing `B = 3`, and Stages 4-5 TCCR garbling/eval/I/O decode;
+  `build/wrktool` (`test/wrktool.c`, `cc -std=c99 -O2 -Wall -Werror`,
+  `make check-clang` 0 warnings, zero crypto in C except test-only
+  `gf128_mul_ref` in `kat`) with `kat`/`run`/`suite`. Standalone u3 PASS: full
+  128-bit Base OT (`--baseot full`, `B = 3`) on `single-fp` (`n = 2`,
+  `111.42 s`), `small2-fp` (`n = 3`, `324.31 s`), `tally4` (`n = 4`,
+  `673.81 s`, `~0.42 s/OT`); `tally7` (`n = 7`), `auction-fp` (`n = 2, 3`),
+  custom seed, malformed refusals before Wasm load; 34 rows x 5 engines 0
+  mismatches. Mutants (u5, 32 mutants, `0` KILLED_BUILD, `0` GUARD_FAIL, `0`
+  TREE_DRIFT): s7 `23/32` KILLED (`W1..W6` 6/6, `D1..D14` 12/14, `H1..H8` 3/8,
+  `G1..G4` 2/4), then s8 ruling `(b)` closed all 5 real test gaps (`D3` slot-0
+  Base OT key pin in `kat_base_ot`, which is a regression golden rather than an
+  independent derivation; `D7` pinned `wrkOpenVerify` gate rows; `H1` 2-output
+  gate row refusal; `H3`/`H4` `preproc bad slot 0..2` tamper cases -> `22
+  tamper`), rerun `5/5` KILLED (`28/32` combined; the 4 remaining survivors
+  `G3, G4, H7, H8` are expected; the other 27 mutants were last run at s7).
+- The gate (S14b, 50 kept lines, `W/s14b/gate-s14b-s8-want.txt` `bb06209c`,
+  u7 close gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
@@ -218,15 +247,16 @@ pending). The next slice is S9: the Wasm module with the prelude.
   rows, 2 tfhe refusals, 1 tfhe io row, 8 tfhe sim circuits (12564 vectors,
   0 mismatches), 5 share checks with 0 mismatches, 16 bristol rows, 5
   bristol refusals, 1 bristol io row, 16 bristol sim circuits (11042
-  vectors, 0 mismatches), 47 differential and 7
+  vectors, 0 mismatches), 1 wrk module (0 traps), 34 wrk kat rows with 0
+  mismatches, 9 honest and 22 tamper wrk suite cases with 0 mismatches, 47
+  differential and 7
   golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
   `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S14b to S22: WRK party program, `gaveld` member mode, A1 to A7 and the
-   close.
+1. S14c to S22: `gaveld` member mode, A1 to A7 and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -242,7 +272,8 @@ pending). The next slice is S9: the Wasm module with the prelude.
    checks (`checkShares`, `shareVrfT1`, `gaveld` `share`) and
    `docs/TFHE-CIRCUIT.md`. S14 adds T4 circuit export, `langc bristol`,
    `build/bristoltool`, 16 goldens and `docs/BRISTOL-CIRCUIT.md`. S14b
-   comes next.
+   adds T4 part 2, `domain/wrk.lang`, `build/wrktool` and
+   `docs/WRK-PROTOCOL.md` (closing `OI-15` and `OI-31`). S14c comes next.
 
 ## Known limits
 
@@ -324,12 +355,29 @@ pending). The next slice is S9: the Wasm module with the prelude.
   RSS), and the S14 u4 full gate took 975.3 s of children CPU (1080.2 s
   wall, 1279824 KiB peak tree RSS, 47 kept lines, within 1080 s budget),
   and the S14 u7 close gate took 771.8 s of children CPU (799.0 s wall,
-  1944528 kB peak tree RSS, CMP rc 0 against the u4 kept lines).
+  1944528 kB peak tree RSS, CMP rc 0 against the u4 kept lines). At S14b,
+  the u2 solo WRK block (pre-s8, `19 tamper`) took 34.09 s CPU (34.71 s real,
+  262.8 MiB peak RSS; s2b USER ruling `(a)` kept all 9 honest cases, tamper
+  checks, and Base OT checks in `test/gate.sh`), the u4 full gate (pre-s8,
+  50 kept lines) took 1032.0 s of children CPU (1068.8 s wall, 1389008 KiB
+  peak tree RSS, within 1080 s budget), and after the s8 test-gap additions
+  (`22 tamper`) standalone `wrktool suite` took 35.19 s user + 0.49 s sys
+  (`wrktool kat` 4.65 s user + 0.12 s sys; post-s8 solo block not measured),
+  and the S14b u7 close gate took 1042.9 s of children CPU (831.9 s user +
+  211.0 s sys, 1089.3 s wall, 1394608 KiB peak tree RSS, within 1080 s budget,
+  CMP rc 0 against `W/s14b/gate-s14b-s8-want.txt` `bb06209c`, all 12 binaries
+  byte-identical).
 - In S14 u3 tally scaling under `langc --kit bristol` (`t = 1, f = 0,
   ta = n / 2 + 1`, distinct `fe` keys), `n = 256` succeeded in 0.633 s CPU
   (574.0 MiB RSS, 1271 gates), while `n = 512` and `n = 1024` exited 1
   with `langc: OOM: com: the arena limit is reached` (which allocation
-  fills the arena is not measured). This limit is `OI-48` (Q-S14-8 (a)).
+  fills the arena is not measured). In S14b u3 after appending the WRK
+  prelude to `domain/domain.lang`, `check-wrk` took 0.22 s / 188.0 MiB RSS,
+  `build-wrk` 0.45 s / 262.9 MiB, `build-t1` 1.36 s / 658.6 MiB (`7,569,350 B`
+  unchanged), and `n = 256` tally (with members renamed `mem1..mem256` because
+  `m31` is now a `Word32` field under rule R4) passed in 0.55 s real / 0.47 s
+  CPU / 457.7 MiB max RSS (`1271` gates, `27079 B`). This limit is `OI-48`
+  (Q-S14-8 (a)).
 - An open committee passes the check at any size. The T1 entry bounds it
   (OI-26).
 - G3 sets no upper law on ta. A ta above n - f stops the amendments by
@@ -344,10 +392,12 @@ pending). The next slice is S9: the Wasm module with the prelude.
   the spec with the C oracle on value rows and short chain rows, and
   `g16Verify` uses `pairCheckC` (OI-38). No gate row runs the pairing in
   Wasm (OI-17).
-- `Sealed` is the clear denotation of the ciphertext and the shares until
-  S14b (OI-31; S13 adds the T3 TFHE compare circuit and decryption share
-  checks, S14 adds the T4 Bristol Fashion circuits, and S14b adds the
-  in-module WRK party program and share types).
+- `OI-31` is CLOSED at S14b (Q-S14b-5 (a)): `Sealed` stays untouched as the
+  clear denotation for T1 replay (`release`, `REFUSE_PEEK`, `test/gaveld/*`,
+  `test/demo/*`), while S13 adds the T3 TFHE compare circuit and decryption
+  share checks, S14 adds the T4 Bristol Fashion circuits, and S14b adds the
+  in-module WRK party program (`domain/wrk.lang`) and concrete WRK share types
+  in `domain/domain.lang`.
 - A release is outside the Log (OI-35). The Log and `Verdicts` have no
   bound; only `Ballots` has one. The T1 step entries take no log list,
   so no T1 entry bounds the log (OI-36).

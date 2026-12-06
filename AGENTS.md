@@ -4,6 +4,72 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S14b
+
+- S14b adds T4 part 2, the in-module WRK authenticated garbling party program
+  (`docs/WRK-PROTOCOL.md`, Q-S14b-1 to Q-S14b-8; S14c `gaveld` member mode
+  `OI-18` remains a separate slice):
+  - WRK prelude and concrete share types (`WrkCode`, `Block128`, `PeerBlocks`,
+    `PeerBits`, `ABit`, `ATriple`, `GarbledRow`, `GarbledGate`, `WrkWire`,
+    `Word32`) appended to `domain/domain.lang` (lines 1967-2932, `Sealed`
+    untouched for T1 replay, check-time loop gating `wrkGateBlk`/`wrkGateW32`,
+    zero `src/wasm.c` changes).
+  - Dedicated `domain/wrk.lang` module (`langc --kit build domain/wrk.lang`,
+    `1,859,248 B`, 34 pure per-step exports, `0` Wasm imports, `44` functions,
+    `2` Wasm pages, `build/notraptool` `0` traps; `domain/t1.lang` unchanged at
+    `7,569,350 B`) covering Stage 0 init, Stage 1 Chou-Orlandi Base OT on BN254
+    G1 (`ptMulC`, precomputed `a^2*G`, `keccakFC` `0x4b570001w`), Stage 2 KOS15
+    COT (4-chunk `sdExpand` ChaCha20 PRG, `32x32` tiled transpose, `GF(2^128)`
+    check), Stage 3 `LaAND`/`aAND` + coin-flip bucketing `B = 3`, and Stages
+    4-5 TCCR garbling/evaluation/I/O decode.
+  - `build/wrktool` (`test/wrktool.c`, `cc -std=c99 -O2 -Wall -Werror`,
+    `make check-clang` 0 warnings, links `host/engine.c` + `host/wasmread.c`,
+    zero crypto in C except test-only `gf128_mul_ref` in `kat`) provides
+    `kat`, `run` (`--n`, `--bucket`, `--baseot full|sample`, `--seed`,
+    `--timing`, `--in`), and `suite` (`--full-baseot`, `--dir`).
+- Gate, standalone, and mutation validation:
+  - `test/gate.sh` adds 3 S14b kept lines (`wrk build: 1 module, 0 traps`,
+    `wrk kat: 36 checked, 0 mismatches`,
+    `wrk suite: 9 honest, 22 tamper, 0 mismatches`; 50 total kept lines,
+    post-s8 want `W/s14b/gate-s14b-s8-want.txt`) plus 2 malformed-circuit
+    refusals; u2 solo S14b block (pre-s8, `19 tamper`): `34.09 s` CPU
+    (`34.71 s` real, `262.8 MiB` RSS; s2b USER ruling `(a)` kept full suite);
+    after s8 (`22 tamper`), standalone `kat` `4.65 u + 0.12 s` and `suite`
+    `35.19 u + 0.49 s` (post-s8 solo block not measured).
+  - Standalone verification (u3): full 128-bit Base OT (`--baseot full`,
+    `B = 3`) PASS for `single-fp` (`n = 2`, `111.42 s` real / `17.9 MiB`),
+    `small2-fp` (`n = 3`, `324.31 s` / `25.2 MiB`), `tally4` (`n = 4`,
+    `673.81 s` / `32.3 MiB`, `~0.42 s/OT`); `tally7` (`n = 7`), `auction-fp`
+    (`n = 2, 3`), custom seed, malformed refusals before Wasm load; 34 rows x
+    5 engines 0 mismatches; `OI-48` `langc` RSS (`check-wrk` `188.0 MiB`,
+    `build-wrk` `262.9 MiB`, `build-t1` `658.6 MiB`, `n = 256` tally
+    `mem1..mem256` `0.47 s` CPU / `457.7 MiB`).
+  - Full u4 gate GREEN (pre-s8 `19 tamper`, `make -B check` on `c622701`): 50
+    kept lines, `EXIT 0`, `guard none`, 0 failures, 0 warnings, `1032.0 s`
+    children CPU (within `1080 s` budget), `1068.8 s` wall, `1389008 KiB`
+    (`1.32 GiB`) peak tree RSS, binaries unchanged. S14b u7 close gate (after
+    s8 fixes and u6 docs): `EXIT 0`, `guard none`, `CMP rc 0` vs
+    `W/s14b/gate-s14b-s8-want.txt` (`bb06209c`, 50 lines), 0 failures, 0
+    warnings, `1042.9 s` children CPU (within `1080 s` budget), `1089.3 s`
+    wall, `1394608 KiB` (`1.33 GiB`) peak tree RSS, all 12 `build/` binaries
+    byte-identical.
+  - S14b u5 copy-tree mutants (32 mutants, `0` KILLED_BUILD, `0` GUARD_FAIL,
+    `0` TREE_DRIFT): s7 `23/32` KILLED (`W1..W6` 6/6, `D1..D14` 12/14,
+    `H1..H8` 3/8, `G1..G4` 2/4, peak `272000 KiB`), then s8 ruling `(b)`
+    closed all 5 real test gaps (`D3` slot-0 Base OT regression golden pin,
+    `D7` pinned `wrkOpenVerify` gate rows, `H1` 2-output gate row refusal,
+    `H3`/`H4` `preproc bad slot 0..2`), rerun `5/5` KILLED (`28/32` combined;
+    the 4 remaining survivors `G3, G4, H7, H8` are expected; the other 27
+    mutants were last run at s7).
+- Open items: `OI-15` and `OI-31` CLOSED; `OI-41` updated (`wrktool`
+  deterministic test seeds / S14c `gaveld` `getentropy(32)`); `OI-39`, `OI-47`,
+  `OI-48` kept open (`OI-48` updated with S14b u3 RSS measurements); PLAN
+  section 6 counts unchanged at `10/13/2/6` (`M1` stays `ASSUMED`,
+  `Q-S14b-5 (a)`).
+- Next is S14c: `gaveld` member mode (TCP links, OS seed `getentropy(32)`, WRK
+  wire framing, `OI-18`, `OI-41`). `docs/PLAN.md` section 12 has the rows S9b
+  to S14b. The rest of the state is as at S14, below.
+
 ## State at S14
 
 - S14 adds T4, the Bristol Fashion Boolean circuit export for WRK

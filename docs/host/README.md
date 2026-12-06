@@ -14,7 +14,8 @@ These files make the language and its Wasm target:
   `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
   `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
-- the domain and its embed tool: `domain/` and `gen/`
+- the domain and its embed tool: `domain/` (`domain/domain.lang`,
+  `domain/t1.lang`, `domain/wrk.lang`) and `gen/`
 - the examples: `examples/`
 - the host engine, `gaveld` (S10, S13 `share`) and JCS/JSON layer (S11):
   `host/engine.c`, `host/engine.h`, `host/wasmread.c`, `host/wasmread.h`,
@@ -25,18 +26,18 @@ These files make the language and its Wasm target:
   `test/report/`, `test/noir/`, `test/tfhe/`, `test/bristol/`,
   `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
   `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c`,
-  `test/jsontool.c`, `test/tfhetool.c`, `test/bristoltool.c` and
-  `test/cryptotool.c`
+  `test/jsontool.c`, `test/tfhetool.c`, `test/bristoltool.c`,
+  `test/wrktool.c` and `test/cryptotool.c`
 - the T2 Noir packages (S12, S13 `TFHE_LWE_*`): `noir/gavel/` (the
   `langc noir` text of `test/noir/auction.lang`), `noir/elig/`,
   `noir/outcome/` and `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host, report, Noir, TFHE and Bristol docs: `docs/host/README.md`,
+- the host, report, Noir, TFHE, Bristol and WRK docs: `docs/host/README.md`,
   `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
   `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md`,
-  `docs/BRISTOL-CIRCUIT.md` and `formers/tcc-wasm.md`
+  `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -52,11 +53,11 @@ make check-clang
 `build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
 JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`,
 `build/bristoltool` and the front, path, notrap and crypto tools with
-`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool` and
-`build/gaveld` with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
-(Q-S10-9 (a)). The domain is part of `build/langc`. `check-clang` checks
-all C sources (with `-Ihost` for `langc`, `jsontool`, `tfhetool`, the
-engine and `gaveld`, and `bristoltool`) with
+`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool`, `build/gaveld`
+and `build/wrktool` with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
+(Q-S10-9 (a), Q-S14b-6 (a)). The domain is part of `build/langc`.
+`check-clang` checks all C sources (with `-Ihost` for `langc`, `jsontool`,
+`tfhetool`, the engine, `gaveld`, `bristoltool` and `wrktool`) with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
@@ -364,13 +365,45 @@ A `release` record at the full 141325-word span with long hex words would
 exceed `LINE_CAP` (2 MiB) and parse as malformed; D5 uses 57355 words and
 fits.
 
+## wrktool
+
+`build/wrktool` (`test/wrktool.c`, linking `host/engine.c` and
+`host/wasmread.c`, compiled with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`,
+S14b `Q-S14b-6 (a)`) is the in-memory multi-party verifier for the dedicated
+WRK module `domain/wrk.lang` (`docs/WRK-PROTOCOL.md`). It holds zero crypto
+code in C (except an isolated test-only `gf128_mul_ref` reference oracle used
+only in `kat` mode) and drives `n` isolated `Engine` instances (`2 <= n <= 8`)
+over fixed-size slot-word message buffers matching the wire layout planned for
+S14c `gaveld` member mode.
+
+Subcommands (exit `0` on pass, `1` on usage, malformed input, mismatch, or
+engine error):
+
+- `build/wrktool kat WRK_WASM`: checks `wrkGf128Mul`, `wrkTranspose32`, and 8
+  sampled Chou-Orlandi Base OTs (with slot 0 keys pinned as a regression
+  golden) plus 3 bad-point `wrkBadMessage` refusals. It also checks the 128 OT
+  padding coefficients and allocation-size validation (`wrk kat: 31 checked,
+  0 mismatches`).
+- `build/wrktool run WRK_WASM CIRCUIT --n N [--bucket B] [--baseot full|sample] [--seed HEX] [--timing] --in BITSTR`:
+  strictly parses the S14 Bristol Fashion circuit (`nout == 1`, topological
+  DAG, no trailing tokens) and `--in` bitstring before loading `WRK_WASM`,
+  runs all 5 WRK stages across `N` parties (`--bucket` default `3`, `--baseot`
+  default `sample`, deterministic test seeds or 64-hex-char `--seed HEX`),
+  prints the decoded output bits, and checks them against clear circuit
+  evaluation.
+- `build/wrktool suite WRK_WASM [--full-baseot] [--dir DIR]`: runs 9 honest
+  multi-party cases (`tally4`, `tally-frozen`, `single-fp`, `small2-fp`,
+  `small2-sp`, `n = 2, 3, 4`, `B = 3`) against clear auction/tally semantics
+  and 22 malicious tamper/error cases across all 5 WRK stages (`wrk suite: 9
+  honest, 22 tamper, 0 mismatches`).
+
 ## Gate
 
 `make check` prints these lines when it is GREEN (`test/gate.sh`, then
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
 lines, the S11 report lines, the S12 Noir lines, the S13 TFHE/share
-lines and the S14 Bristol lines. `docs/STATUS.md` (Implemented) gives all counts of today:
+lines, the S14 Bristol lines and the S14b WRK lines. `docs/STATUS.md` (Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -410,6 +443,9 @@ lines and the S14 Bristol lines. `docs/STATUS.md` (Implemented) gives all counts
 | `bristol refusals: 5 checked` | `langc bristol` refuses `none`, `ambig`, `missing`, `resbig` and `gatecap` with `REFUSE_BRISTOL`, exit 1 and 0 stdout bytes |
 | `bristol io: 1 checked` | `langc bristol` with a closed stdout exits 1 with an `IO` diagnostic |
 | `bristol sim: 16 circuits, 11042 vectors, 0 mismatches` | `build/bristoltool` runs strict format/DAG checks on all 16 `test/bristol/*.txt` goldens plus exhaustive simulation on the 12 circuits with `inputs <= 12` |
+| `wrk build: 1 module, 0 traps` | `langc --kit build domain/wrk.lang` emits `wrk.wasm` (`0` imports) and `build/notraptool` verifies `0` traps |
+| `wrk kat: 36 checked, 0 mismatches` | 31 checks from `build/wrktool kat` plus 5 differential `langc --kit eval` vs `build/enginetool` rows (including pinned `wrkOpenVerify` ok and bad-MAC rows) |
+| `wrk suite: 9 honest, 22 tamper, 0 mismatches` | `build/wrktool suite` runs 9 honest multi-party auction/tally cases and 22 tamper/error checks across all 5 WRK stages, plus 2 malformed Bristol circuit refusals (header and 2-output gate row) |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

@@ -1961,3 +1961,972 @@ def dsCountFrom : AucID -> Members -> Size -> DecShares -> Size :=
 def checkShares : Params -> AucID -> DecShares -> Verdict :=
   fun (p : Params) (a : AucID) (ds : DecShares) =>
     vdCheck (szLe (cmT (prCommittee p)) (dsCountFrom a (cmMembers (prCommittee p)) sz0 ds)) badProof valid
+-- S14b (Q-S14b-1..Q-S14b-8): WRK authenticated garbling party prelude.
+-- Flat 0-param, 0-index domain types for slot ABI compatibility (zero
+-- compiler changes). Sealed above stays untouched for T1 replay.
+family WrkCode := wrkOk | wrkBadParams | wrkBadRound | wrkBadMessage | wrkBadMac | wrkBadCommit | wrkLateMessage
+family Block128 := blk128 (bk0 : Word) (bk1 : Word) (bk2 : Word) (bk3 : Word)
+family PeerBlocks := peerBlocks (pb0 : Block128) (pb1 : Block128) (pb2 : Block128) (pb3 : Block128) (pb4 : Block128) (pb5 : Block128) (pb6 : Block128) (pb7 : Block128)
+family PeerBits := peerBits (pbt0 : Word) (pbt1 : Word) (pbt2 : Word) (pbt3 : Word) (pbt4 : Word) (pbt5 : Word) (pbt6 : Word) (pbt7 : Word)
+family ABit := aBit (abBit : Word) (abMac : PeerBlocks) (abKey : PeerBlocks)
+family ATriple := aTriple (atX : ABit) (atY : ABit) (atZ : ABit)
+family GarbledRow := garbledRow (grBit : Word) (grMac0 : Block128) (grSlots : PeerBlocks)
+family GarbledGate := garbledGate (gg00 : GarbledRow) (gg01 : GarbledRow) (gg10 : GarbledRow) (gg11 : GarbledRow)
+family WrkWire := wrkWire (wwMask : ABit) (wwLabel0 : Block128) (wwHat : Word) (wwActive : PeerBlocks)
+family Word32 := w32 (m00 : Word) (m01 : Word) (m02 : Word) (m03 : Word) (m04 : Word) (m05 : Word) (m06 : Word) (m07 : Word) (m08 : Word) (m09 : Word) (m10 : Word) (m11 : Word) (m12 : Word) (m13 : Word) (m14 : Word) (m15 : Word) (m16 : Word) (m17 : Word) (m18 : Word) (m19 : Word) (m20 : Word) (m21 : Word) (m22 : Word) (m23 : Word) (m24 : Word) (m25 : Word) (m26 : Word) (m27 : Word) (m28 : Word) (m29 : Word) (m30 : Word) (m31 : Word)
+family WrkEvAcc := wrkEvAcc (weaCode : WrkCode) (weaBit : Word) (weaSlots : PeerBlocks)
+family WrkInitOut := wrkInitOut (wioCode : WrkCode) (wioDelta : Block128) (wioASec : Fe) (wioAPub : Pt1) (wioAAPub : Pt1) (wioSeedOt : Seed) (wioSeedPre : Seed) (wioSeedGarb : Seed)
+family WrkOtRecvOut := wrkOtRecvOut (woroCode : WrkCode) (woroB : Pt1) (woroKey : Block128)
+family WrkOtSendOut := wrkOtSendOut (wosoCode : WrkCode) (wosoKey0 : Block128) (wosoKey1 : Block128)
+family WrkBlkOut := wrkBlkOut (wboCode : WrkCode) (wboBlk : Block128)
+family WrkBlk2Out := wrkBlk2Out (wb2Code : WrkCode) (wb2A : Block128) (wb2B : Block128)
+family WrkBlk4Out := wrkBlk4Out (wb4Code : WrkCode) (wb40 : Block128) (wb41 : Block128) (wb42 : Block128) (wb43 : Block128)
+family WrkBlk8Out := wrkBlk8Out (wb8Code : WrkCode) (wb8T0 : Block128) (wb8T1 : Block128) (wb8T2 : Block128) (wb8T3 : Block128) (wb8U0 : Block128) (wb8U1 : Block128) (wb8U2 : Block128) (wb8U3 : Block128)
+family WrkBitOut := wrkBitOut (wbiCode : WrkCode) (wbiBit : Word)
+family WrkBit2Out := wrkBit2Out (wbi2Code : WrkCode) (wbi2A : Word) (wbi2B : Word)
+family WrkABitOut := wrkABitOut (waoCode : WrkCode) (waoBit : ABit)
+family WrkTripleOut := wrkTripleOut (wtoCode : WrkCode) (wtoTri : ATriple)
+family WrkWireOut := wrkWireOut (wwoCode : WrkCode) (wwoWire : WrkWire)
+family WrkPrepOut := wrkPrepOut (wpoCode : WrkCode) (wpo00 : ABit) (wpo01 : ABit) (wpo10 : ABit) (wpo11 : ABit)
+family WrkGarbOut := wrkGarbOut (wgoCode : WrkCode) (wgoGate : GarbledGate)
+family WrkEvalOut := wrkEvalOut (weoCode : WrkCode) (weoHat : Word) (weoLabels : PeerBlocks)
+family WrkSampleOut := wrkSampleOut (wsoCode : WrkCode) (wso0 : Block128) (wso1 : Block128) (wso2 : Block128) (wso3 : Block128)
+-- Zero constants for WRK types.
+def blkZero : Block128 := blk128 0w 0w 0w 0w
+def pbZero : PeerBlocks := peerBlocks blkZero blkZero blkZero blkZero blkZero blkZero blkZero blkZero
+def abZero : ABit := aBit 0w pbZero pbZero
+def atZero : ATriple := aTriple abZero abZero abZero
+def grZero : GarbledRow := garbledRow 0w blkZero pbZero
+def ggZero : GarbledGate := garbledGate grZero grZero grZero grZero
+def wrkWireZero : WrkWire := wrkWire abZero blkZero 0w pbZero
+def wrkPtZero : Pt1 := pt1 feZero feZero
+def wrkSeedZero : Seed := seed8 0w 0w 0w 0w 0w 0w 0w 0w
+-- Check-time gates (1-ctor elim like mdGate2: stops open unrolling without
+-- duplicating lowered code).
+def wrkGateBlk : Block128 -> (Unit -> Block128) -> Block128 :=
+  fun (b : Block128) (k : Unit -> Block128) =>
+    elim (fun (z : Block128) => Block128) (fun (w0 : Word) (w1 : Word) (w2 : Word) (w3 : Word) => k unit) b
+def wrkGateW32 : Word32 -> (Unit -> Word32) -> Word32 :=
+  fun (m : Word32) (k : Unit -> Word32) =>
+    elim (fun (z : Word32) => Word32) (fun (a00 : Word) (a01 : Word) (a02 : Word) (a03 : Word) (a04 : Word) (a05 : Word) (a06 : Word) (a07 : Word) (a08 : Word) (a09 : Word) (a10 : Word) (a11 : Word) (a12 : Word) (a13 : Word) (a14 : Word) (a15 : Word) (a16 : Word) (a17 : Word) (a18 : Word) (a19 : Word) (a20 : Word) (a21 : Word) (a22 : Word) (a23 : Word) (a24 : Word) (a25 : Word) (a26 : Word) (a27 : Word) (a28 : Word) (a29 : Word) (a30 : Word) (a31 : Word) => k unit) m
+def wkpSdExpandSeed : Seed -> Seed -> Word -> Word -> CcSt :=
+  fun (gate : Seed) (sd : Seed) (tg : Word) (ix : Word) =>
+    elim (fun (z : Seed) => CcSt)
+      (fun (g0 : Word) (g1 : Word) (g2 : Word) (g3 : Word) (g4 : Word) (g5 : Word) (g6 : Word) (g7 : Word) =>
+        ccBlock ccRn10 (ccSt 0x61707865w 0x3320646ew 0x79622d32w 0x6b206574w (sd0 sd) (sd1 sd) (sd2 sd) (sd3 sd) (sd4 sd) (sd5 sd) (sd6 sd) (sd7 sd) ix tg 0w 0w))
+      gate
+def wkpSdExpandBlk : Block128 -> Seed -> Word -> Word -> CcSt :=
+  fun (gate : Block128) (sd : Seed) (tg : Word) (ix : Word) =>
+    elim (fun (z : Block128) => CcSt)
+      (fun (g0 : Word) (g1 : Word) (g2 : Word) (g3 : Word) =>
+        ccBlock ccRn10 (ccSt 0x61707865w 0x3320646ew 0x79622d32w 0x6b206574w (sd0 sd) (sd1 sd) (sd2 sd) (sd3 sd) (sd4 sd) (sd5 sd) (sd6 sd) (sd7 sd) ix tg 0w 0w))
+      gate
+-- WrkCode helpers and parameter predicates.
+def wrkIsOk : WrkCode -> Sum Unit Unit :=
+  fun (c : WrkCode) => elim (fun (z : WrkCode) => Sum Unit Unit) feYes feNo feNo feNo feNo feNo feNo c
+def wrkCodeOr : WrkCode -> (Unit -> WrkCode) -> WrkCode :=
+  fun (c : WrkCode) (k : Unit -> WrkCode) =>
+    elim (fun (z : WrkCode) => WrkCode) (k unit) wrkBadParams wrkBadRound wrkBadMessage wrkBadMac wrkBadCommit wrkLateMessage c
+def wrkValidN : Word -> Sum Unit Unit := fun (n : Word) => sAnd (wLt 1w n) (wLt n 9w)
+def wrkValidParty : Word -> Word -> Sum Unit Unit := fun (me : Word) (n : Word) => sAnd (wrkValidN n) (wLt me n)
+def wrkValidPair : Word -> Word -> Word -> Sum Unit Unit :=
+  fun (me : Word) (n : Word) (peer : Word) => sAnd (wrkValidParty me n) (sAnd (wLt peer n) (sNot (wEq me peer)))
+def wrkIsBit : Word -> Sum Unit Unit := fun (b : Word) => wLt b 2w
+-- 128-bit block operations (pure wrapping Word ops).
+def blkXor : Block128 -> Block128 -> Block128 :=
+  fun (a : Block128) (b : Block128) => blk128 (wXor (bk0 a) (bk0 b)) (wXor (bk1 a) (bk1 b)) (wXor (bk2 a) (bk2 b)) (wXor (bk3 a) (bk3 b))
+def blkAndWord : Block128 -> Word -> Block128 :=
+  fun (b : Block128) (m : Word) => blk128 (wAnd (bk0 b) m) (wAnd (bk1 b) m) (wAnd (bk2 b) m) (wAnd (bk3 b) m)
+def blkMask : Word -> Block128 -> Block128 :=
+  fun (bit : Word) (b : Block128) => blkAndWord b (wSub 0w (wAnd bit 1w))
+def blkSelect : Sum Unit Unit -> Block128 -> Block128 :=
+  fun (c : Sum Unit Unit) (b : Block128) => blkMask (feBit c) b
+def blkEq : Block128 -> Block128 -> Sum Unit Unit :=
+  fun (a : Block128) (b : Block128) =>
+    wEq (wOr (wOr (wXor (bk0 a) (bk0 b)) (wXor (bk1 a) (bk1 b))) (wOr (wXor (bk2 a) (bk2 b)) (wXor (bk3 a) (bk3 b)))) 0w
+def pbXor : PeerBlocks -> PeerBlocks -> PeerBlocks :=
+  fun (a : PeerBlocks) (b : PeerBlocks) =>
+    peerBlocks (blkXor (pb0 a) (pb0 b)) (blkXor (pb1 a) (pb1 b)) (blkXor (pb2 a) (pb2 b)) (blkXor (pb3 a) (pb3 b)) (blkXor (pb4 a) (pb4 b)) (blkXor (pb5 a) (pb5 b)) (blkXor (pb6 a) (pb6 b)) (blkXor (pb7 a) (pb7 b))
+-- GF(2^128) multiplication with P(x) = x^128 + x^7 + x^2 + x + 1 (0x87w),
+-- 8-bit Horner method (16 byte steps), branchless Word ops, check-time gated on a.
+def gf128MulX : Block128 -> Block128 :=
+  fun (v : Block128) =>
+    elim (fun (z : Block128) => Block128)
+      (fun (v0 : Word) (v1 : Word) (v2 : Word) (v3 : Word) =>
+        (fun (cm : Word) =>
+          blk128 (wXor (wShl v0 1w) (wAnd 0x87w cm))
+            (wOr (wShl v1 1w) (wShr v0 31w))
+            (wOr (wShl v2 1w) (wShr v1 31w))
+            (wOr (wShl v3 1w) (wShr v2 31w)))
+        (wSub 0w (wShr v3 31w)))
+      v
+def gf128Shift8 : Block128 -> Block128 :=
+  fun (r : Block128) =>
+    elim (fun (z : Block128) => Block128)
+      (fun (r0 : Word) (r1 : Word) (r2 : Word) (r3 : Word) =>
+        (fun (c : Word) =>
+          (fun (red : Word) =>
+            blk128 (wXor (wShl r0 8w) red)
+              (wOr (wShl r1 8w) (wShr r0 24w))
+              (wOr (wShl r2 8w) (wShr r1 24w))
+              (wOr (wShl r3 8w) (wShr r2 24w)))
+          (wXor (wXor (wShl c 7w) (wShl c 2w)) (wXor (wShl c 1w) c)))
+        (wShr r3 24w))
+      r
+def gf128ByteProd : Word -> PeerBlocks -> Block128 :=
+  fun (by : Word) (tb : PeerBlocks) =>
+    blkXor
+      (blkXor (blkXor (blkMask by (pb0 tb)) (blkMask (wShr by 1w) (pb1 tb)))
+              (blkXor (blkMask (wShr by 2w) (pb2 tb)) (blkMask (wShr by 3w) (pb3 tb))))
+      (blkXor (blkXor (blkMask (wShr by 4w) (pb4 tb)) (blkMask (wShr by 5w) (pb5 tb)))
+              (blkXor (blkMask (wShr by 6w) (pb6 tb)) (blkMask (wShr by 7w) (pb7 tb))))
+def gf128ByteStep : Word -> PeerBlocks -> Block128 -> Block128 :=
+  fun (by : Word) (tb : PeerBlocks) (acc : Block128) =>
+    blkXor (gf128Shift8 acc) (gf128ByteProd by tb)
+def gf128WordHi : Word -> PeerBlocks -> Block128 :=
+  fun (w : Word) (tb : PeerBlocks) =>
+    gf128ByteStep w tb (gf128ByteStep (wShr w 8w) tb (gf128ByteStep (wShr w 16w) tb (gf128ByteProd (wShr w 24w) tb)))
+def gf128WordLo : Word -> PeerBlocks -> Block128 -> Block128 :=
+  fun (w : Word) (tb : PeerBlocks) (acc : Block128) =>
+    gf128ByteStep w tb (gf128ByteStep (wShr w 8w) tb (gf128ByteStep (wShr w 16w) tb (gf128ByteStep (wShr w 24w) tb acc)))
+def wkpGf128Mul : Block128 -> Block128 -> Block128 :=
+  fun (a : Block128) (b : Block128) =>
+    wrkGateBlk a (fun (gu : Unit) =>
+      elim (fun (z0 : Block128) => Block128) (fun (t00 : Word) (t01 : Word) (t02 : Word) (t03 : Word) =>
+        (fun (t0 : Block128) =>
+        elim (fun (z1 : Block128) => Block128) (fun (t10 : Word) (t11 : Word) (t12 : Word) (t13 : Word) =>
+          (fun (t1 : Block128) =>
+          elim (fun (z2 : Block128) => Block128) (fun (t20 : Word) (t21 : Word) (t22 : Word) (t23 : Word) =>
+            (fun (t2 : Block128) =>
+            elim (fun (z3 : Block128) => Block128) (fun (t30 : Word) (t31 : Word) (t32 : Word) (t33 : Word) =>
+              (fun (t3 : Block128) =>
+              elim (fun (z4 : Block128) => Block128) (fun (t40 : Word) (t41 : Word) (t42 : Word) (t43 : Word) =>
+                (fun (t4 : Block128) =>
+                elim (fun (z5 : Block128) => Block128) (fun (t50 : Word) (t51 : Word) (t52 : Word) (t53 : Word) =>
+                  (fun (t5 : Block128) =>
+                  elim (fun (z6 : Block128) => Block128) (fun (t60 : Word) (t61 : Word) (t62 : Word) (t63 : Word) =>
+                    (fun (t6 : Block128) =>
+                    elim (fun (z7 : Block128) => Block128) (fun (t70 : Word) (t71 : Word) (t72 : Word) (t73 : Word) =>
+                      (fun (tb : PeerBlocks) =>
+                        gf128WordLo (bk0 a) tb (gf128WordLo (bk1 a) tb (gf128WordLo (bk2 a) tb (gf128WordHi (bk3 a) tb))))
+                      (peerBlocks t0 t1 t2 t3 t4 t5 t6 (blk128 t70 t71 t72 t73)))
+                    (gf128MulX t6)) (blk128 t60 t61 t62 t63))
+                  (gf128MulX t5)) (blk128 t50 t51 t52 t53))
+                (gf128MulX t4)) (blk128 t40 t41 t42 t43))
+              (gf128MulX t3)) (blk128 t30 t31 t32 t33))
+            (gf128MulX t2)) (blk128 t20 t21 t22 t23))
+          (gf128MulX t1)) (blk128 t10 t11 t12 t13))
+        (gf128MulX t0)) (blk128 t00 t01 t02 t03))
+      b)
+-- 32x32 bit-matrix transpose (Hacker's Delight 5-pass swap), gated on m.
+def wrkSwap2 : Word -> Word -> Word -> Word -> (Word -> Word -> Word32) -> Word32 :=
+  fun (s : Word) (mask : Word) (a : Word) (b : Word) (k : Word -> Word -> Word32) =>
+    (fun (t : Word) => k (wXor a (wShl t s)) (wXor b t)) (wAnd (wXor (wShr a s) b) mask)
+def wrkTr16 : Word32 -> Word32 :=
+  fun (m : Word32) =>
+    wrkSwap2 16w 0x0000ffffw (m00 m) (m16 m) (fun (r00 : Word) (r16 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m01 m) (m17 m) (fun (r01 : Word) (r17 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m02 m) (m18 m) (fun (r02 : Word) (r18 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m03 m) (m19 m) (fun (r03 : Word) (r19 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m04 m) (m20 m) (fun (r04 : Word) (r20 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m05 m) (m21 m) (fun (r05 : Word) (r21 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m06 m) (m22 m) (fun (r06 : Word) (r22 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m07 m) (m23 m) (fun (r07 : Word) (r23 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m08 m) (m24 m) (fun (r08 : Word) (r24 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m09 m) (m25 m) (fun (r09 : Word) (r25 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m10 m) (m26 m) (fun (r10 : Word) (r26 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m11 m) (m27 m) (fun (r11 : Word) (r27 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m12 m) (m28 m) (fun (r12 : Word) (r28 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m13 m) (m29 m) (fun (r13 : Word) (r29 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m14 m) (m30 m) (fun (r14 : Word) (r30 : Word) =>
+    wrkSwap2 16w 0x0000ffffw (m15 m) (m31 m) (fun (r15 : Word) (r31 : Word) =>
+    w32 r00 r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31))))))))))))))))
+def wrkTr8 : Word32 -> Word32 :=
+  fun (m : Word32) =>
+    wrkSwap2 8w 0x00ff00ffw (m00 m) (m08 m) (fun (r00 : Word) (r08 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m01 m) (m09 m) (fun (r01 : Word) (r09 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m02 m) (m10 m) (fun (r02 : Word) (r10 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m03 m) (m11 m) (fun (r03 : Word) (r11 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m04 m) (m12 m) (fun (r04 : Word) (r12 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m05 m) (m13 m) (fun (r05 : Word) (r13 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m06 m) (m14 m) (fun (r06 : Word) (r14 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m07 m) (m15 m) (fun (r07 : Word) (r15 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m16 m) (m24 m) (fun (r16 : Word) (r24 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m17 m) (m25 m) (fun (r17 : Word) (r25 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m18 m) (m26 m) (fun (r18 : Word) (r26 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m19 m) (m27 m) (fun (r19 : Word) (r27 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m20 m) (m28 m) (fun (r20 : Word) (r28 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m21 m) (m29 m) (fun (r21 : Word) (r29 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m22 m) (m30 m) (fun (r22 : Word) (r30 : Word) =>
+    wrkSwap2 8w 0x00ff00ffw (m23 m) (m31 m) (fun (r23 : Word) (r31 : Word) =>
+    w32 r00 r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31))))))))))))))))
+def wrkTr4 : Word32 -> Word32 :=
+  fun (m : Word32) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m00 m) (m04 m) (fun (r00 : Word) (r04 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m01 m) (m05 m) (fun (r01 : Word) (r05 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m02 m) (m06 m) (fun (r02 : Word) (r06 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m03 m) (m07 m) (fun (r03 : Word) (r07 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m08 m) (m12 m) (fun (r08 : Word) (r12 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m09 m) (m13 m) (fun (r09 : Word) (r13 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m10 m) (m14 m) (fun (r10 : Word) (r14 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m11 m) (m15 m) (fun (r11 : Word) (r15 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m16 m) (m20 m) (fun (r16 : Word) (r20 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m17 m) (m21 m) (fun (r17 : Word) (r21 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m18 m) (m22 m) (fun (r18 : Word) (r22 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m19 m) (m23 m) (fun (r19 : Word) (r23 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m24 m) (m28 m) (fun (r24 : Word) (r28 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m25 m) (m29 m) (fun (r25 : Word) (r29 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m26 m) (m30 m) (fun (r26 : Word) (r30 : Word) =>
+    wrkSwap2 4w 0x0f0f0f0fw (m27 m) (m31 m) (fun (r27 : Word) (r31 : Word) =>
+    w32 r00 r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31))))))))))))))))
+def wrkTr2 : Word32 -> Word32 :=
+  fun (m : Word32) =>
+    wrkSwap2 2w 0x33333333w (m00 m) (m02 m) (fun (r00 : Word) (r02 : Word) =>
+    wrkSwap2 2w 0x33333333w (m01 m) (m03 m) (fun (r01 : Word) (r03 : Word) =>
+    wrkSwap2 2w 0x33333333w (m04 m) (m06 m) (fun (r04 : Word) (r06 : Word) =>
+    wrkSwap2 2w 0x33333333w (m05 m) (m07 m) (fun (r05 : Word) (r07 : Word) =>
+    wrkSwap2 2w 0x33333333w (m08 m) (m10 m) (fun (r08 : Word) (r10 : Word) =>
+    wrkSwap2 2w 0x33333333w (m09 m) (m11 m) (fun (r09 : Word) (r11 : Word) =>
+    wrkSwap2 2w 0x33333333w (m12 m) (m14 m) (fun (r12 : Word) (r14 : Word) =>
+    wrkSwap2 2w 0x33333333w (m13 m) (m15 m) (fun (r13 : Word) (r15 : Word) =>
+    wrkSwap2 2w 0x33333333w (m16 m) (m18 m) (fun (r16 : Word) (r18 : Word) =>
+    wrkSwap2 2w 0x33333333w (m17 m) (m19 m) (fun (r17 : Word) (r19 : Word) =>
+    wrkSwap2 2w 0x33333333w (m20 m) (m22 m) (fun (r20 : Word) (r22 : Word) =>
+    wrkSwap2 2w 0x33333333w (m21 m) (m23 m) (fun (r21 : Word) (r23 : Word) =>
+    wrkSwap2 2w 0x33333333w (m24 m) (m26 m) (fun (r24 : Word) (r26 : Word) =>
+    wrkSwap2 2w 0x33333333w (m25 m) (m27 m) (fun (r25 : Word) (r27 : Word) =>
+    wrkSwap2 2w 0x33333333w (m28 m) (m30 m) (fun (r28 : Word) (r30 : Word) =>
+    wrkSwap2 2w 0x33333333w (m29 m) (m31 m) (fun (r29 : Word) (r31 : Word) =>
+    w32 r00 r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31))))))))))))))))
+def wrkTr1 : Word32 -> Word32 :=
+  fun (m : Word32) =>
+    wrkSwap2 1w 0x55555555w (m00 m) (m01 m) (fun (r00 : Word) (r01 : Word) =>
+    wrkSwap2 1w 0x55555555w (m02 m) (m03 m) (fun (r02 : Word) (r03 : Word) =>
+    wrkSwap2 1w 0x55555555w (m04 m) (m05 m) (fun (r04 : Word) (r05 : Word) =>
+    wrkSwap2 1w 0x55555555w (m06 m) (m07 m) (fun (r06 : Word) (r07 : Word) =>
+    wrkSwap2 1w 0x55555555w (m08 m) (m09 m) (fun (r08 : Word) (r09 : Word) =>
+    wrkSwap2 1w 0x55555555w (m10 m) (m11 m) (fun (r10 : Word) (r11 : Word) =>
+    wrkSwap2 1w 0x55555555w (m12 m) (m13 m) (fun (r12 : Word) (r13 : Word) =>
+    wrkSwap2 1w 0x55555555w (m14 m) (m15 m) (fun (r14 : Word) (r15 : Word) =>
+    wrkSwap2 1w 0x55555555w (m16 m) (m17 m) (fun (r16 : Word) (r17 : Word) =>
+    wrkSwap2 1w 0x55555555w (m18 m) (m19 m) (fun (r18 : Word) (r19 : Word) =>
+    wrkSwap2 1w 0x55555555w (m20 m) (m21 m) (fun (r20 : Word) (r21 : Word) =>
+    wrkSwap2 1w 0x55555555w (m22 m) (m23 m) (fun (r22 : Word) (r23 : Word) =>
+    wrkSwap2 1w 0x55555555w (m24 m) (m25 m) (fun (r24 : Word) (r25 : Word) =>
+    wrkSwap2 1w 0x55555555w (m26 m) (m27 m) (fun (r26 : Word) (r27 : Word) =>
+    wrkSwap2 1w 0x55555555w (m28 m) (m29 m) (fun (r28 : Word) (r29 : Word) =>
+    wrkSwap2 1w 0x55555555w (m30 m) (m31 m) (fun (r30 : Word) (r31 : Word) =>
+    w32 r00 r01 r02 r03 r04 r05 r06 r07 r08 r09 r10 r11 r12 r13 r14 r15 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r30 r31))))))))))))))))
+def wkpTranspose32 : Word32 -> Word32 :=
+  fun (m : Word32) => wrkGateW32 m (fun (gu : Unit) => wrkTr1 (wrkTr2 (wrkTr4 (wrkTr8 (wrkTr16 m)))))
+-- Domain-separated Keccak-256 sponges via keccakFC (pad 0x01 / 0x80).
+def wkpKeccak12 : Word -> Block128 -> Word -> Word -> Word -> Block128 -> KState :=
+  fun (tg : Word) (sid : Block128) (w0 : Word) (w1 : Word) (w2 : Word) (v : Block128) =>
+    keccakFC kcRcs (kst (lane tg (bk0 sid)) (lane (bk1 sid) (bk2 sid)) (lane (bk3 sid) w0) (lane w1 w2) (lane (bk0 v) (bk1 v)) (lane (bk2 v) (bk3 v)) (lane 0x00000001w 0x00000000w) lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero (lane 0x00000000w 0x80000000w) lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero)
+def wkpHGarbleState : Block128 -> Word -> Word -> Word -> Block128 -> Block128 -> KState :=
+  fun (sid : Block128) (garb : Word) (andIdx : Word) (pq : Word) (lu : Block128) (lv : Block128) =>
+    keccakFC kcRcs (kst (lane 0x4b570005w (bk0 sid)) (lane (bk1 sid) (bk2 sid)) (lane (bk3 sid) garb) (lane andIdx pq) (lane (bk0 lu) (bk1 lu)) (lane (bk2 lu) (bk3 lu)) (lane (bk0 lv) (bk1 lv)) (lane (bk2 lv) (bk3 lv)) (lane 0x00000001w 0x00000000w) lnZero lnZero lnZero lnZero lnZero lnZero lnZero (lane 0x00000000w 0x80000000w) lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero)
+def wkpHOtAbsorb1 : Block128 -> Word -> Word -> Word -> Pt1 -> Pt1 -> KState :=
+  fun (sid : Block128) (snd : Word) (rcv : Word) (bix : Word) (ap : Pt1) (bp : Pt1) =>
+    keccakFC kcRcs (kst (lane 0x4b570001w (bk0 sid)) (lane (bk1 sid) (bk2 sid)) (lane (bk3 sid) snd) (lane rcv bix) (lane (fe0 (p1X ap)) (fe1 (p1X ap))) (lane (fe2 (p1X ap)) (fe3 (p1X ap))) (lane (fe4 (p1X ap)) (fe5 (p1X ap))) (lane (fe6 (p1X ap)) (fe7 (p1X ap))) (lane (fe0 (p1Y ap)) (fe1 (p1Y ap))) (lane (fe2 (p1Y ap)) (fe3 (p1Y ap))) (lane (fe4 (p1Y ap)) (fe5 (p1Y ap))) (lane (fe6 (p1Y ap)) (fe7 (p1Y ap))) (lane (fe0 (p1X bp)) (fe1 (p1X bp))) (lane (fe2 (p1X bp)) (fe3 (p1X bp))) (lane (fe4 (p1X bp)) (fe5 (p1X bp))) (lane (fe6 (p1X bp)) (fe7 (p1X bp))) (lane (fe0 (p1Y bp)) (fe1 (p1Y bp))) lnZero lnZero lnZero lnZero lnZero lnZero lnZero lnZero)
+def wkpHOtAbsorb2 : KState -> Pt1 -> Pt1 -> KState :=
+  fun (st : KState) (bp : Pt1) (sp : Pt1) =>
+    keccakFC kcRcs (kst (lnXor (kq0 st) (lane (fe2 (p1Y bp)) (fe3 (p1Y bp)))) (lnXor (kq1 st) (lane (fe4 (p1Y bp)) (fe5 (p1Y bp)))) (lnXor (kq2 st) (lane (fe6 (p1Y bp)) (fe7 (p1Y bp)))) (lnXor (kq3 st) (lane (fe0 (p1X sp)) (fe1 (p1X sp)))) (lnXor (kq4 st) (lane (fe2 (p1X sp)) (fe3 (p1X sp)))) (lnXor (kq5 st) (lane (fe4 (p1X sp)) (fe5 (p1X sp)))) (lnXor (kq6 st) (lane (fe6 (p1X sp)) (fe7 (p1X sp)))) (lnXor (kq7 st) (lane (fe0 (p1Y sp)) (fe1 (p1Y sp)))) (lnXor (kq8 st) (lane (fe2 (p1Y sp)) (fe3 (p1Y sp)))) (lnXor (kq9 st) (lane (fe4 (p1Y sp)) (fe5 (p1Y sp)))) (lnXor (kq10 st) (lane (fe6 (p1Y sp)) (fe7 (p1Y sp)))) (lnXor (kq11 st) (lane 0x00000001w 0x00000000w)) (kq12 st) (kq13 st) (kq14 st) (kq15 st) (lnXor (kq16 st) (lane 0x00000000w 0x80000000w)) (kq17 st) (kq18 st) (kq19 st) (kq20 st) (kq21 st) (kq22 st) (kq23 st) (kq24 st))
+def wkpHOt : Block128 -> Word -> Word -> Word -> Pt1 -> Pt1 -> Pt1 -> Block128 :=
+  fun (sid : Block128) (snd : Word) (rcv : Word) (bix : Word) (ap : Pt1) (bp : Pt1) (sp : Pt1) =>
+    (fun (ks : KState) => blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks)))
+      (wkpHOtAbsorb2 (wkpHOtAbsorb1 sid snd rcv bix ap bp) bp sp)
+def wkpHHa : Block128 -> Word -> Word -> Word -> Block128 -> Word :=
+  fun (sid : Block128) (tix : Word) (snd : Word) (rcv : Word) (k : Block128) =>
+    wAnd (lnLo (kq0 (wkpKeccak12 0x4b570002w sid tix snd rcv k))) 1w
+def wkpHLa : Block128 -> Word -> Word -> Word -> Block128 -> Block128 :=
+  fun (sid : Block128) (tix : Word) (snd : Word) (rcv : Word) (k : Block128) =>
+    (fun (ks : KState) => blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks)))
+      (wkpKeccak12 0x4b570003w sid tix snd rcv k)
+-- Wide 512-bit scalar sampler mod r (bias < 2^-254), mapped 0 -> 1.
+def wkpSampleScalar : Seed -> Seed -> Word -> Word -> Fe :=
+  fun (gate : Seed) (sd : Seed) (tg : Word) (ix : Word) =>
+    elim (fun (z : CcSt) => Fe)
+      (fun (c0 : Word) (c1 : Word) (c2 : Word) (c3 : Word) (c4 : Word) (c5 : Word) (c6 : Word) (c7 : Word) (c8 : Word) (c9 : Word) (c10 : Word) (c11 : Word) (c12 : Word) (c13 : Word) (c14 : Word) (c15 : Word) =>
+        elim (fun (zf : Fe) => Fe)
+          (fun (x0 : Word) (x1 : Word) (x2 : Word) (x3 : Word) (x4 : Word) (x5 : Word) (x6 : Word) (x7 : Word) =>
+            (fun (s : Fe) => either (fun (u : Unit) => s) (fun (u : Unit) => feOne) (feIsZero s))
+              (fe x0 x1 x2 x3 x4 x5 x6 x7))
+          (feAdd frMod
+            (feToMont frMod (kcReduce (modM frMod) (fe c8 c9 c10 c11 c12 c13 c14 c15)))
+            (kcReduce (modM frMod) (fe c0 c1 c2 c3 c4 c5 c6 c7))))
+      (wkpSdExpandSeed gate sd tg ix)
+-- Stage 0: Party initialization.
+def wkpInit : Seed -> Block128 -> Word -> Word -> WrkInitOut :=
+  fun (sd : Seed) (sid : Block128) (me : Word) (n : Word) =>
+    either (fun (u : Unit) => wrkInitOut wrkBadParams blkZero feZero wrkPtZero wrkPtZero wrkSeedZero wrkSeedZero wrkSeedZero)
+      (fun (u : Unit) =>
+        (fun (mix : Seed) =>
+          elim (fun (z0 : CcSt) => WrkInitOut)
+            (fun (a0 : Word) (a1 : Word) (a2 : Word) (a3 : Word) (a4 : Word) (a5 : Word) (a6 : Word) (a7 : Word) (a8 : Word) (a9 : Word) (a10 : Word) (a11 : Word) (a12 : Word) (a13 : Word) (a14 : Word) (a15 : Word) =>
+              elim (fun (z1 : CcSt) => WrkInitOut)
+                (fun (b0 : Word) (b1 : Word) (b2 : Word) (b3 : Word) (b4 : Word) (b5 : Word) (b6 : Word) (b7 : Word) (b8 : Word) (b9 : Word) (b10 : Word) (b11 : Word) (b12 : Word) (b13 : Word) (b14 : Word) (b15 : Word) =>
+                  elim (fun (zf : Fe) => WrkInitOut)
+                    (fun (s0 : Word) (s1 : Word) (s2 : Word) (s3 : Word) (s4 : Word) (s5 : Word) (s6 : Word) (s7 : Word) =>
+                      (fun (aSec : Fe) =>
+                        elim (fun (zp : Pt1) => WrkInitOut)
+                          (fun (ax : Fe) (ay : Fe) =>
+                            (fun (aMont : Pt1) =>
+                              wrkInitOut wrkOk
+                                (blk128 (wOr a0 1w) a1 a2 a3)
+                                aSec
+                                (ptFromMont fpMod aMont)
+                                (ptFromMont fpMod (ptMulC fpMod aSec aMont))
+                                (seed8 a4 a5 a6 a7 a8 a9 a10 a11)
+                                (seed8 b0 b1 b2 b3 b4 b5 b6 b7)
+                                (seed8 b8 b9 b10 b11 b12 b13 b14 b15))
+                            (pt1 ax ay))
+                          (ptMulC fpMod aSec (ptToMont fpMod g1Gen)))
+                      (fe s0 s1 s2 s3 s4 s5 s6 s7))
+                    (wkpSampleScalar sd mix 0x57524b02w 0w))
+                (wkpSdExpandSeed sd mix 0x57524b01w 1w))
+            (wkpSdExpandSeed sd mix 0x57524b01w 0w))
+        (seed8 (wXor (sd0 sd) (bk0 sid)) (wXor (sd1 sd) (bk1 sid)) (wXor (sd2 sd) (bk2 sid)) (wXor (sd3 sd) (bk3 sid)) (wXor (sd4 sd) me) (wXor (sd5 sd) n) (sd6 sd) (sd7 sd)))
+      (wrkValidParty me n)
+-- Stage 1: Chou-Orlandi Base OT on BN254 G1 (precomputed a^2 * G).
+def wkpBaseOtRecv : Word -> Word -> Seed -> Block128 -> Word -> Word -> Word -> Word -> Word -> Pt1 -> WrkOtRecvOut :=
+  fun (phase : Word) (late : Word) (seedOt : Seed) (sid : Block128) (me : Word) (n : Word) (peer : Word) (bitIdx : Word) (choiceBit : Word) (peerA : Pt1) =>
+    either (fun (u : Unit) => wrkOtRecvOut wrkLateMessage wrkPtZero blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkOtRecvOut wrkBadRound wrkPtZero blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkOtRecvOut wrkBadParams wrkPtZero blkZero)
+              (fun (u3 : Unit) =>
+                either (fun (u4 : Unit) => wrkOtRecvOut wrkBadMessage wrkPtZero blkZero)
+                  (fun (u4 : Unit) =>
+                    elim (fun (zf : Fe) => WrkOtRecvOut)
+                      (fun (b0 : Word) (b1 : Word) (b2 : Word) (b3 : Word) (b4 : Word) (b5 : Word) (b6 : Word) (b7 : Word) =>
+                        (fun (b : Fe) =>
+                          elim (fun (zpa : Pt1) => WrkOtRecvOut)
+                            (fun (pax : Fe) (pay : Fe) =>
+                              (fun (peerAMont : Pt1) =>
+                                elim (fun (zbg : Pt1) => WrkOtRecvOut)
+                                  (fun (bgx : Fe) (bgy : Fe) =>
+                                    (fun (bGMont : Pt1) =>
+                                      elim (fun (zbp : Pt1) => WrkOtRecvOut)
+                                        (fun (bpx : Fe) (bpy : Fe) =>
+                                          (fun (bPub : Pt1) =>
+                                            either (fun (u5 : Unit) => wrkOtRecvOut wrkBadMessage wrkPtZero blkZero)
+                                              (fun (u5 : Unit) =>
+                                                (fun (srPub : Pt1) =>
+                                                  wrkOtRecvOut wrkOk bPub (wkpHOt sid peer me bitIdx peerA bPub srPub))
+                                                (ptFromMont fpMod (ptMulC fpMod b peerAMont)))
+                                              (sAnd (scValid bPub) (sNot (scPtEq bPub peerA))))
+                                          (pt1 bpx bpy))
+                                        (ptFromMont fpMod (either (fun (u6 : Unit) => bGMont)
+                                          (fun (u6 : Unit) => ptToAffine fpMod (ptMadd fpMod (jac (p1X peerAMont) (p1Y peerAMont) (modR1 fpMod)) bGMont))
+                                          (wEq choiceBit 1w))))
+                                    (pt1 bgx bgy))
+                                  (ptMulC fpMod b (ptToMont fpMod g1Gen)))
+                              (pt1 pax pay))
+                            (ptToMont fpMod peerA))
+                        (fe b0 b1 b2 b3 b4 b5 b6 b7))
+                      (wkpSampleScalar seedOt seedOt 0x57524b03w (wAdd (wMul peer 256w) bitIdx)))
+                  (scValid peerA))
+              (sAnd (wrkValidPair me n peer) (sAnd (wLt bitIdx 128w) (wrkIsBit choiceBit))))
+          (wEq phase 1w))
+      (wEq late 0w)
+def wkpBaseOtSend : Word -> Word -> Fe -> Pt1 -> Pt1 -> Block128 -> Word -> Word -> Word -> Word -> Pt1 -> WrkOtSendOut :=
+  fun (phase : Word) (late : Word) (aSec : Fe) (aPub : Pt1) (aaPub : Pt1) (sid : Block128) (me : Word) (n : Word) (peer : Word) (bitIdx : Word) (peerB : Pt1) =>
+    either (fun (u : Unit) => wrkOtSendOut wrkLateMessage blkZero blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkOtSendOut wrkBadRound blkZero blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkOtSendOut wrkBadParams blkZero blkZero)
+              (fun (u3 : Unit) =>
+                either (fun (u4 : Unit) => wrkOtSendOut wrkBadMessage blkZero blkZero)
+                  (fun (u4 : Unit) =>
+                    elim (fun (zab : Pt1) => WrkOtSendOut)
+                      (fun (abx : Fe) (aby : Fe) =>
+                        (fun (abMont : Pt1) =>
+                          (fun (s0Pub : Pt1) =>
+                            (fun (negAAMont : Pt1) =>
+                              (fun (s1Pub : Pt1) =>
+                                wrkOtSendOut wrkOk
+                                  (wkpHOt sid me peer bitIdx aPub peerB s0Pub)
+                                  (wkpHOt sid me peer bitIdx aPub peerB s1Pub))
+                              (ptFromMont fpMod (ptToAffine fpMod (ptMadd fpMod (jac (p1X abMont) (p1Y abMont) (modR1 fpMod)) negAAMont))))
+                            (ptToMont fpMod (pt1 (p1X aaPub) (feSub fpMod feZero (p1Y aaPub)))))
+                          (ptFromMont fpMod abMont))
+                        (pt1 abx aby))
+                      (ptMulC fpMod aSec (ptToMont fpMod peerB)))
+                  (sAnd (scValid peerB) (sNot (scPtEq peerB aPub))))
+              (sAnd (wrkValidPair me n peer) (sAnd (wLt bitIdx 128w) (sAnd (sNot (feIsZero aSec)) (sAnd (feLt aSec (modM frMod)) (sAnd (scValid aPub) (scValid aaPub)))))))
+          (wEq phase 1w))
+      (wEq late 0w)
+-- Stage 2: KOS15 Correlated OT Extension.
+def wkpOtPrg : Block128 -> Block128 -> Word -> Word -> Block128 :=
+  fun (k : Block128) (sid : Block128) (colIdx : Word) (chunkIdx : Word) =>
+    elim (fun (z : CcSt) => Block128)
+      (fun (c0 : Word) (c1 : Word) (c2 : Word) (c3 : Word) (c4 : Word) (c5 : Word) (c6 : Word) (c7 : Word) (c8 : Word) (c9 : Word) (c10 : Word) (c11 : Word) (c12 : Word) (c13 : Word) (c14 : Word) (c15 : Word) =>
+        (fun (q : Word) =>
+          either (fun (u : Unit) =>
+            either (fun (u2 : Unit) => blk128 c0 c1 c2 c3)
+              (fun (u2 : Unit) => blk128 c4 c5 c6 c7)
+              (wEq q 1w))
+            (fun (u : Unit) =>
+              either (fun (u2 : Unit) => blk128 c8 c9 c10 c11)
+                (fun (u2 : Unit) => blk128 c12 c13 c14 c15)
+                (wEq q 3w))
+            (wLt 1w q))
+        (wAnd chunkIdx 3w))
+      (wkpSdExpandBlk k (seed8 (bk0 k) (bk1 k) (bk2 k) (bk3 k) (bk0 sid) (bk1 sid) (bk2 sid) (bk3 sid)) (wXor 0x57524b04w colIdx) (wShr chunkIdx 2w))
+def wkpOtExtRecvCol : Word -> Word -> Block128 -> Word -> Word -> Block128 -> Block128 -> Block128 -> WrkBlk2Out :=
+  fun (phase : Word) (late : Word) (sid : Block128) (colIdx : Word) (chunkIdx : Word) (k0 : Block128) (k1 : Block128) (xChunk : Block128) =>
+    either (fun (u : Unit) => wrkBlk2Out wrkLateMessage blkZero blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlk2Out wrkBadRound blkZero blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBlk2Out wrkBadParams blkZero blkZero)
+              (fun (u3 : Unit) =>
+                elim (fun (zt : Block128) => WrkBlk2Out)
+                  (fun (t0 : Word) (t1 : Word) (t2 : Word) (t3 : Word) =>
+                    (fun (tCol : Block128) =>
+                      wrkBlk2Out wrkOk tCol (blkXor (blkXor tCol (wkpOtPrg k1 sid colIdx chunkIdx)) xChunk))
+                    (blk128 t0 t1 t2 t3))
+                  (wkpOtPrg k0 sid colIdx chunkIdx))
+              (wLt colIdx 128w))
+          (wEq phase 2w))
+      (wEq late 0w)
+def wkpOtExtSendCol : Word -> Word -> Block128 -> Word -> Word -> Word -> Block128 -> Block128 -> WrkBlkOut :=
+  fun (phase : Word) (late : Word) (sid : Block128) (colIdx : Word) (chunkIdx : Word) (deltaBit : Word) (kDelta : Block128) (uCol : Block128) =>
+    either (fun (u : Unit) => wrkBlkOut wrkLateMessage blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlkOut wrkBadRound blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBlkOut wrkBadParams blkZero)
+              (fun (u3 : Unit) =>
+                wrkBlkOut wrkOk (blkXor (wkpOtPrg kDelta sid colIdx chunkIdx) (blkMask deltaBit uCol)))
+              (sAnd (wLt colIdx 128w) (wrkIsBit deltaBit)))
+          (wEq phase 2w))
+      (wEq late 0w)
+def wkpOtExtRecvCol4 : Word -> Word -> Block128 -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> Block128 -> Block128 -> WrkBlk8Out :=
+  fun (phase : Word) (late : Word) (sid : Block128) (colIdx : Word) (groupIdx : Word) (k0 : Block128) (k1 : Block128) (x0 : Block128) (x1 : Block128) (x2 : Block128) (x3 : Block128) =>
+    either (fun (u : Unit) => wrkBlk8Out wrkLateMessage blkZero blkZero blkZero blkZero blkZero blkZero blkZero blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlk8Out wrkBadRound blkZero blkZero blkZero blkZero blkZero blkZero blkZero blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBlk8Out wrkBadParams blkZero blkZero blkZero blkZero blkZero blkZero blkZero blkZero)
+              (fun (u3 : Unit) =>
+                elim (fun (z0 : CcSt) => WrkBlk8Out)
+                  (fun (a0 : Word) (a1 : Word) (a2 : Word) (a3 : Word) (a4 : Word) (a5 : Word) (a6 : Word) (a7 : Word) (a8 : Word) (a9 : Word) (a10 : Word) (a11 : Word) (a12 : Word) (a13 : Word) (a14 : Word) (a15 : Word) =>
+                    elim (fun (z1 : CcSt) => WrkBlk8Out)
+                      (fun (b0 : Word) (b1 : Word) (b2 : Word) (b3 : Word) (b4 : Word) (b5 : Word) (b6 : Word) (b7 : Word) (b8 : Word) (b9 : Word) (b10 : Word) (b11 : Word) (b12 : Word) (b13 : Word) (b14 : Word) (b15 : Word) =>
+                        wrkBlk8Out wrkOk
+                          (blk128 a0 a1 a2 a3) (blk128 a4 a5 a6 a7) (blk128 a8 a9 a10 a11) (blk128 a12 a13 a14 a15)
+                          (blkXor (blkXor (blk128 a0 a1 a2 a3) (blk128 b0 b1 b2 b3)) x0)
+                          (blkXor (blkXor (blk128 a4 a5 a6 a7) (blk128 b4 b5 b6 b7)) x1)
+                          (blkXor (blkXor (blk128 a8 a9 a10 a11) (blk128 b8 b9 b10 b11)) x2)
+                          (blkXor (blkXor (blk128 a12 a13 a14 a15) (blk128 b12 b13 b14 b15)) x3))
+                      (wkpSdExpandBlk k1 (seed8 (bk0 k1) (bk1 k1) (bk2 k1) (bk3 k1) (bk0 sid) (bk1 sid) (bk2 sid) (bk3 sid)) (wXor 0x57524b04w colIdx) groupIdx))
+                  (wkpSdExpandBlk k0 (seed8 (bk0 k0) (bk1 k0) (bk2 k0) (bk3 k0) (bk0 sid) (bk1 sid) (bk2 sid) (bk3 sid)) (wXor 0x57524b04w colIdx) groupIdx))
+              (wLt colIdx 128w))
+          (wEq phase 2w))
+      (wEq late 0w)
+def wkpOtExtSendCol4 : Word -> Word -> Block128 -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> Block128 -> WrkBlk4Out :=
+  fun (phase : Word) (late : Word) (sid : Block128) (colIdx : Word) (groupIdx : Word) (deltaBit : Word) (kDelta : Block128) (u0 : Block128) (u1 : Block128) (u2 : Block128) (u3 : Block128) =>
+    either (fun (e0 : Unit) => wrkBlk4Out wrkLateMessage blkZero blkZero blkZero blkZero)
+      (fun (e0 : Unit) =>
+        either (fun (e1 : Unit) => wrkBlk4Out wrkBadRound blkZero blkZero blkZero blkZero)
+          (fun (e1 : Unit) =>
+            either (fun (e2 : Unit) => wrkBlk4Out wrkBadParams blkZero blkZero blkZero blkZero)
+              (fun (e2 : Unit) =>
+                elim (fun (z0 : CcSt) => WrkBlk4Out)
+                  (fun (a0 : Word) (a1 : Word) (a2 : Word) (a3 : Word) (a4 : Word) (a5 : Word) (a6 : Word) (a7 : Word) (a8 : Word) (a9 : Word) (a10 : Word) (a11 : Word) (a12 : Word) (a13 : Word) (a14 : Word) (a15 : Word) =>
+                    wrkBlk4Out wrkOk
+                      (blkXor (blk128 a0 a1 a2 a3) (blkMask deltaBit u0))
+                      (blkXor (blk128 a4 a5 a6 a7) (blkMask deltaBit u1))
+                      (blkXor (blk128 a8 a9 a10 a11) (blkMask deltaBit u2))
+                      (blkXor (blk128 a12 a13 a14 a15) (blkMask deltaBit u3)))
+                  (wkpSdExpandBlk kDelta (seed8 (bk0 kDelta) (bk1 kDelta) (bk2 kDelta) (bk3 kDelta) (bk0 sid) (bk1 sid) (bk2 sid) (bk3 sid)) (wXor 0x57524b04w colIdx) groupIdx))
+              (sAnd (wLt colIdx 128w) (wrkIsBit deltaBit)))
+          (wEq phase 2w))
+      (wEq late 0w)
+-- Padding rows use the polynomial basis, four consecutive coefficients per batch.
+def wkpOtBasisWord : Word -> Word -> Word -> Word :=
+  fun (batchIdx : Word) (wordIdx : Word) (bit : Word) =>
+    wMul (feBit (wEq (wShr batchIdx 3w) wordIdx)) (wShl bit (wMul (wAnd batchIdx 7w) 4w))
+def wkpOtBasis4 : Word -> CcSt :=
+  fun (b : Word) =>
+    ccSt
+      (wkpOtBasisWord b 0w 1w) (wkpOtBasisWord b 1w 1w) (wkpOtBasisWord b 2w 1w) (wkpOtBasisWord b 3w 1w)
+      (wkpOtBasisWord b 0w 2w) (wkpOtBasisWord b 1w 2w) (wkpOtBasisWord b 2w 2w) (wkpOtBasisWord b 3w 2w)
+      (wkpOtBasisWord b 0w 4w) (wkpOtBasisWord b 1w 4w) (wkpOtBasisWord b 2w 4w) (wkpOtBasisWord b 3w 4w)
+      (wkpOtBasisWord b 0w 8w) (wkpOtBasisWord b 1w 8w) (wkpOtBasisWord b 2w 8w) (wkpOtBasisWord b 3w 8w)
+def wkpOtCheckStep : Block128 -> Block128 -> Word -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> Block128 -> Block128 -> WrkBlk2Out :=
+  fun (sid : Block128) (chiSeed : Block128) (batchIdx : Word) (isPadding : Word) (isSender : Word) (xBits4 : Word) (r0 : Block128) (r1 : Block128) (r2 : Block128) (r3 : Block128) (accX : Block128) (accTQ : Block128) =>
+    either (fun (u : Unit) => wrkBlk2Out wrkBadParams blkZero blkZero)
+      (fun (u : Unit) =>
+        elim (fun (z : CcSt) => WrkBlk2Out)
+          (fun (w0 : Word) (w1 : Word) (w2 : Word) (w3 : Word) (w4 : Word) (w5 : Word) (w6 : Word) (w7 : Word) (w8 : Word) (w9 : Word) (w10 : Word) (w11 : Word) (w12 : Word) (w13 : Word) (w14 : Word) (w15 : Word) =>
+            (fun (c0 : Block128) =>
+              (fun (c1 : Block128) =>
+                (fun (c2 : Block128) =>
+                  (fun (c3 : Block128) =>
+                    (fun (tqNew : Block128) =>
+                      (fun (dx : Block128) =>
+                        wrkBlk2Out wrkOk (either (fun (u2 : Unit) => blkXor accX dx) (fun (u2 : Unit) => accX) (wEq isSender 1w)) tqNew)
+                      (blkXor (blkXor (blkMask xBits4 c0) (blkMask (wShr xBits4 1w) c1)) (blkXor (blkMask (wShr xBits4 2w) c2) (blkMask (wShr xBits4 3w) c3))))
+                    (blkXor (blkXor (blkXor accTQ (wkpGf128Mul r0 c0)) (wkpGf128Mul r1 c1)) (blkXor (wkpGf128Mul r2 c2) (wkpGf128Mul r3 c3))))
+                  (blk128 w12 w13 w14 w15))
+                (blk128 w8 w9 w10 w11))
+              (blk128 w4 w5 w6 w7))
+            (blk128 w0 w1 w2 w3))
+          (either
+            (fun (u2 : Unit) => wkpSdExpandBlk sid (seed8 (bk0 chiSeed) (bk1 chiSeed) (bk2 chiSeed) (bk3 chiSeed) (bk0 sid) (bk1 sid) (bk2 sid) (bk3 sid)) 0x57524b05w batchIdx)
+            (fun (u2 : Unit) => wkpOtBasis4 batchIdx)
+            (wEq isPadding 1w)))
+      (sAnd (sAnd (wrkIsBit isSender) (wLt xBits4 16w))
+        (sOr (wEq isPadding 0w) (sAnd (wEq isPadding 1w) (wLt batchIdx 32w))))
+def wkpOtCheckVerify : Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> WrkCode :=
+  fun (phase : Word) (late : Word) (delta : Block128) (accQ : Block128) (xHat : Block128) (tHat : Block128) =>
+    either (fun (u : Unit) => wrkLateMessage)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBadRound)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBadMac) (fun (u3 : Unit) => wrkOk)
+              (blkEq accQ (blkXor tHat (wkpGf128Mul xHat delta))))
+          (wEq phase 2w))
+      (wEq late 0w)
+-- Authenticated bit and opening verification helpers.
+def wkpOpenVerify : Word -> Word -> Block128 -> Block128 -> Word -> Block128 -> WrkCode :=
+  fun (phase : Word) (late : Word) (delta : Block128) (keyFromPeer : Block128) (bit : Word) (mac : Block128) =>
+    either (fun (u : Unit) => wrkLateMessage)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBadRound)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBadMessage)
+              (fun (u3 : Unit) =>
+                either (fun (u4 : Unit) => wrkBadMac) (fun (u4 : Unit) => wrkOk)
+                  (blkEq mac (blkXor keyFromPeer (blkMask bit delta))))
+              (wrkIsBit bit))
+          (sAnd (wLt 2w phase) (wLt phase 6w)))
+      (wEq late 0w)
+def wkpCheckSlot : Word -> Word -> Word -> Block128 -> Block128 -> Word -> Block128 -> WrkCode :=
+  fun (me : Word) (n : Word) (j : Word) (delta : Block128) (keyJ : Block128) (bitJ : Word) (macJ : Block128) =>
+    either (fun (u : Unit) => wrkOk)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBadMessage)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBadMac) (fun (u3 : Unit) => wrkOk)
+              (blkEq macJ (blkXor keyJ (blkMask bitJ delta))))
+          (wrkIsBit bitJ))
+      (sAnd (wLt j n) (sNot (wEq j me)))
+def wkpCheckPeers : Word -> Word -> Block128 -> PeerBlocks -> PeerBits -> PeerBlocks -> WrkCode :=
+  fun (me : Word) (n : Word) (delta : Block128) (keys : PeerBlocks) (bits : PeerBits) (macs : PeerBlocks) =>
+    wrkCodeOr (wkpCheckSlot me n 0w delta (pb0 keys) (pbt0 bits) (pb0 macs)) (fun (u0 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 1w delta (pb1 keys) (pbt1 bits) (pb1 macs)) (fun (u1 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 2w delta (pb2 keys) (pbt2 bits) (pb2 macs)) (fun (u2 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 3w delta (pb3 keys) (pbt3 bits) (pb3 macs)) (fun (u3 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 4w delta (pb4 keys) (pbt4 bits) (pb4 macs)) (fun (u4 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 5w delta (pb5 keys) (pbt5 bits) (pb5 macs)) (fun (u5 : Unit) =>
+    wrkCodeOr (wkpCheckSlot me n 6w delta (pb6 keys) (pbt6 bits) (pb6 macs)) (fun (u6 : Unit) =>
+    wkpCheckSlot me n 7w delta (pb7 keys) (pbt7 bits) (pb7 macs))))))))
+def wkpActiveBit : Word -> Word -> Word -> Word -> Word :=
+  fun (me : Word) (n : Word) (j : Word) (b : Word) =>
+    wAnd (wAnd b 1w) (feBit (sAnd (wLt j n) (sNot (wEq j me))))
+def wkpXorPeerBits : Word -> Word -> Word -> PeerBits -> Word :=
+  fun (me : Word) (n : Word) (myBit : Word) (bits : PeerBits) =>
+    wXor (wAnd myBit 1w)
+      (wXor (wXor (wXor (wkpActiveBit me n 0w (pbt0 bits)) (wkpActiveBit me n 1w (pbt1 bits)))
+                  (wXor (wkpActiveBit me n 2w (pbt2 bits)) (wkpActiveBit me n 3w (pbt3 bits))))
+            (wXor (wXor (wkpActiveBit me n 4w (pbt4 bits)) (wkpActiveBit me n 5w (pbt5 bits)))
+                  (wXor (wkpActiveBit me n 6w (pbt6 bits)) (wkpActiveBit me n 7w (pbt7 bits)))))
+def wkpABitXor : ABit -> ABit -> ABit :=
+  fun (a : ABit) (b : ABit) => aBit (wXor (abBit a) (abBit b)) (pbXor (abMac a) (abMac b)) (pbXor (abKey a) (abKey b))
+def wkpABitXorConstRaw : Word -> Block128 -> Word -> ABit -> ABit :=
+  fun (me : Word) (delta : Block128) (cBit : Word) (a : ABit) =>
+    either (fun (u : Unit) => a)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) =>
+          (fun (k : PeerBlocks) =>
+            aBit (abBit a) (abMac a) (peerBlocks (blkXor (pb0 k) delta) (pb1 k) (pb2 k) (pb3 k) (pb4 k) (pb5 k) (pb6 k) (pb7 k)))
+          (abKey a))
+          (fun (u2 : Unit) => aBit (wXor (abBit a) 1w) (abMac a) (abKey a))
+          (wEq me 0w))
+      (wEq (wAnd cBit 1w) 1w)
+def wkpABitXorConst : Word -> Word -> Block128 -> Word -> ABit -> WrkABitOut :=
+  fun (me : Word) (n : Word) (delta : Block128) (cBit : Word) (a : ABit) =>
+    either (fun (u : Unit) => wrkABitOut wrkBadParams abZero)
+      (fun (u : Unit) => wrkABitOut wrkOk (wkpABitXorConstRaw me delta cBit a))
+      (sAnd (wrkValidParty me n) (wrkIsBit cBit))
+-- Stage 3: Preprocessing (HaAND, LaAND, Commit, Coin, aAND bucketing).
+def wkpHaAndSend : Word -> Block128 -> Word -> Word -> Word -> Word -> Block128 -> Word -> Block128 -> WrkBit2Out :=
+  fun (phase : Word) (sid : Block128) (tix : Word) (me : Word) (n : Word) (peer : Word) (delta : Block128) (yBit : Word) (keyX : Block128) =>
+    either (fun (u : Unit) => wrkBit2Out wrkBadRound 0w 0w)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBit2Out wrkBadParams 0w 0w)
+          (fun (u2 : Unit) =>
+            (fun (h0 : Word) =>
+              (fun (h1 : Word) =>
+                wrkBit2Out wrkOk h0 (wXor (wXor h0 h1) yBit))
+              (wkpHHa sid tix me peer (blkXor keyX delta)))
+            (wkpHHa sid tix me peer keyX))
+          (sAnd (wrkValidPair me n peer) (wrkIsBit yBit)))
+      (wEq phase 3w)
+def wkpHaAndRecv : Word -> Word -> Block128 -> Word -> Word -> Word -> Word -> Word -> Block128 -> Word -> WrkBitOut :=
+  fun (phase : Word) (late : Word) (sid : Block128) (tix : Word) (me : Word) (n : Word) (peer : Word) (xBit : Word) (macX : Block128) (dBit : Word) =>
+    either (fun (u : Unit) => wrkBitOut wrkLateMessage 0w)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBitOut wrkBadRound 0w)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBitOut wrkBadParams 0w)
+              (fun (u3 : Unit) =>
+                either (fun (u4 : Unit) => wrkBitOut wrkBadMessage 0w)
+                  (fun (u4 : Unit) =>
+                    wrkBitOut wrkOk (wXor (wkpHHa sid tix peer me macX) (wAnd xBit dBit)))
+                  (wrkIsBit dBit))
+              (sAnd (wrkValidPair me n peer) (wrkIsBit xBit)))
+          (wEq phase 3w))
+      (wEq late 0w)
+def wkpHaAndCombine : Word -> Word -> Word -> Word -> Word -> PeerBits -> PeerBits -> WrkBit2Out :=
+  fun (me : Word) (n : Word) (xBit : Word) (yBit : Word) (rBit : Word) (sBits : PeerBits) (tBits : PeerBits) =>
+    either (fun (u : Unit) => wrkBit2Out wrkBadParams 0w 0w)
+      (fun (u : Unit) =>
+        (fun (zBit : Word) => wrkBit2Out wrkOk zBit (wXor zBit rBit))
+          (wXor (wkpXorPeerBits me n (wAnd xBit yBit) sBits) (wkpXorPeerBits me n 0w tBits)))
+      (sAnd (wrkValidParty me n) (sAnd (wrkIsBit xBit) (sAnd (wrkIsBit yBit) (wrkIsBit rBit))))
+def wkpActivePairBlk : Word -> Word -> Word -> Block128 -> Block128 -> Block128 :=
+  fun (me : Word) (n : Word) (j : Word) (a : Block128) (b : Block128) =>
+    blkSelect (sAnd (wLt j n) (sNot (wEq j me))) (blkXor a b)
+def wkpXorActivePairs : Word -> Word -> PeerBlocks -> PeerBlocks -> Block128 :=
+  fun (me : Word) (n : Word) (a : PeerBlocks) (b : PeerBlocks) =>
+    blkXor
+      (blkXor (blkXor (wkpActivePairBlk me n 0w (pb0 a) (pb0 b)) (wkpActivePairBlk me n 1w (pb1 a) (pb1 b)))
+              (blkXor (wkpActivePairBlk me n 2w (pb2 a) (pb2 b)) (wkpActivePairBlk me n 3w (pb3 a) (pb3 b))))
+      (blkXor (blkXor (wkpActivePairBlk me n 4w (pb4 a) (pb4 b)) (wkpActivePairBlk me n 5w (pb5 a) (pb5 b)))
+              (blkXor (wkpActivePairBlk me n 6w (pb6 a) (pb6 b)) (wkpActivePairBlk me n 7w (pb7 a) (pb7 b))))
+def wkpLaComputeL : Word -> Word -> Block128 -> Word -> PeerBlocks -> PeerBlocks -> WrkBlkOut :=
+  fun (me : Word) (n : Word) (delta : Block128) (bit : Word) (macs : PeerBlocks) (keys : PeerBlocks) =>
+    either (fun (u : Unit) => wrkBlkOut wrkBadParams blkZero)
+      (fun (u : Unit) =>
+        wrkBlkOut wrkOk (blkXor (blkMask bit delta) (wkpXorActivePairs me n macs keys)))
+      (sAnd (wrkValidParty me n) (wrkIsBit bit))
+def wkpLaCheckSend : Word -> Block128 -> Word -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> WrkBlk2Out :=
+  fun (phase : Word) (sid : Block128) (tix : Word) (me : Word) (n : Word) (peer : Word) (delta : Block128) (ly : Block128) (keyX : Block128) =>
+    either (fun (u : Unit) => wrkBlk2Out wrkBadRound blkZero blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlk2Out wrkBadParams blkZero blkZero)
+          (fun (u2 : Unit) =>
+            (fun (h0 : Block128) =>
+              (fun (h1 : Block128) =>
+                wrkBlk2Out wrkOk h0 (blkXor (blkXor h0 h1) ly))
+              (wkpHLa sid tix me peer (blkXor keyX delta)))
+            (wkpHLa sid tix me peer keyX))
+          (wrkValidPair me n peer))
+      (wEq phase 3w)
+def wkpLaCheckRecv : Word -> Word -> Block128 -> Word -> Word -> Word -> Word -> Word -> Block128 -> Block128 -> WrkBlkOut :=
+  fun (phase : Word) (late : Word) (sid : Block128) (tix : Word) (me : Word) (n : Word) (peer : Word) (xBit : Word) (macX : Block128) (dBlk : Block128) =>
+    either (fun (u : Unit) => wrkBlkOut wrkLateMessage blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlkOut wrkBadRound blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBlkOut wrkBadParams blkZero)
+              (fun (u3 : Unit) =>
+                wrkBlkOut wrkOk (blkXor (wkpHLa sid tix peer me macX) (blkMask xBit dBlk)))
+              (sAnd (wrkValidPair me n peer) (wrkIsBit xBit)))
+          (wEq phase 3w))
+      (wEq late 0w)
+def wkpLaCombinePhi : Word -> Word -> Word -> Block128 -> Block128 -> PeerBlocks -> PeerBlocks -> WrkBlkOut :=
+  fun (me : Word) (n : Word) (xBit : Word) (lz : Block128) (ly : Block128) (sBlks : PeerBlocks) (tBlks : PeerBlocks) =>
+    either (fun (u : Unit) => wrkBlkOut wrkBadParams blkZero)
+      (fun (u : Unit) =>
+        wrkBlkOut wrkOk (blkXor (blkXor lz (blkMask xBit ly)) (wkpXorActivePairs me n sBlks tBlks)))
+      (sAnd (wrkValidParty me n) (wrkIsBit xBit))
+def wkpCommit : Block128 -> Word -> Word -> Word -> Block128 -> WrkBlk2Out :=
+  fun (sid : Block128) (kind : Word) (idx : Word) (party : Word) (val : Block128) =>
+    either (fun (u : Unit) => wrkBlk2Out wrkBadParams blkZero blkZero)
+      (fun (u : Unit) =>
+        (fun (ks : KState) =>
+          wrkBlk2Out wrkOk
+            (blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks)))
+            (blk128 (lnLo (kq2 ks)) (lnHi (kq2 ks)) (lnLo (kq3 ks)) (lnHi (kq3 ks))))
+        (wkpKeccak12 0x4b570004w sid kind idx party val))
+      (wLt party 8w)
+def wkpCheckComSlot : Block128 -> Word -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> WrkCode :=
+  fun (sid : Block128) (kind : Word) (idx : Word) (n : Word) (j : Word) (c0 : Block128) (c1 : Block128) (val : Block128) =>
+    either (fun (u : Unit) => wrkOk)
+      (fun (u : Unit) =>
+        (fun (ks : KState) =>
+          either (fun (u2 : Unit) => wrkBadCommit) (fun (u2 : Unit) => wrkOk)
+            (sAnd (blkEq c0 (blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks))))
+                  (blkEq c1 (blk128 (lnLo (kq2 ks)) (lnHi (kq2 ks)) (lnLo (kq3 ks)) (lnHi (kq3 ks))))))
+        (wkpKeccak12 0x4b570004w sid kind idx j val))
+      (wLt j n)
+def wkpCheckAllComs : Block128 -> Word -> Word -> Word -> PeerBlocks -> PeerBlocks -> PeerBlocks -> WrkCode :=
+  fun (sid : Block128) (kind : Word) (idx : Word) (n : Word) (c0s : PeerBlocks) (c1s : PeerBlocks) (vals : PeerBlocks) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 0w (pb0 c0s) (pb0 c1s) (pb0 vals)) (fun (u0 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 1w (pb1 c0s) (pb1 c1s) (pb1 vals)) (fun (u1 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 2w (pb2 c0s) (pb2 c1s) (pb2 vals)) (fun (u2 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 3w (pb3 c0s) (pb3 c1s) (pb3 vals)) (fun (u3 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 4w (pb4 c0s) (pb4 c1s) (pb4 vals)) (fun (u4 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 5w (pb5 c0s) (pb5 c1s) (pb5 vals)) (fun (u5 : Unit) =>
+    wrkCodeOr (wkpCheckComSlot sid kind idx n 6w (pb6 c0s) (pb6 c1s) (pb6 vals)) (fun (u6 : Unit) =>
+    wkpCheckComSlot sid kind idx n 7w (pb7 c0s) (pb7 c1s) (pb7 vals))))))))
+def wkpXorAllBlocks : Word -> PeerBlocks -> Block128 :=
+  fun (n : Word) (vals : PeerBlocks) =>
+    blkXor
+      (blkXor (blkXor (blkSelect (wLt 0w n) (pb0 vals)) (blkSelect (wLt 1w n) (pb1 vals)))
+              (blkXor (blkSelect (wLt 2w n) (pb2 vals)) (blkSelect (wLt 3w n) (pb3 vals))))
+      (blkXor (blkXor (blkSelect (wLt 4w n) (pb4 vals)) (blkSelect (wLt 5w n) (pb5 vals)))
+              (blkXor (blkSelect (wLt 6w n) (pb6 vals)) (blkSelect (wLt 7w n) (pb7 vals))))
+def wkpLaVerify : Word -> Word -> Block128 -> Word -> Word -> PeerBlocks -> PeerBlocks -> PeerBlocks -> WrkCode :=
+  fun (phase : Word) (late : Word) (sid : Block128) (tix : Word) (n : Word) (c0s : PeerBlocks) (c1s : PeerBlocks) (phis : PeerBlocks) =>
+    either (fun (u : Unit) => wrkLateMessage)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBadRound)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBadParams)
+              (fun (u3 : Unit) =>
+                wrkCodeOr (wkpCheckAllComs sid 0w tix n c0s c1s phis) (fun (u4 : Unit) =>
+                  either (fun (u5 : Unit) => wrkBadMac) (fun (u5 : Unit) => wrkOk)
+                    (blkEq (wkpXorAllBlocks n phis) blkZero)))
+              (wrkValidN n))
+          (wEq phase 3w))
+      (wEq late 0w)
+def wkpCoinCombine : Word -> Word -> Block128 -> Word -> Word -> PeerBlocks -> PeerBlocks -> PeerBlocks -> WrkBlkOut :=
+  fun (phase : Word) (late : Word) (sid : Block128) (idx : Word) (n : Word) (c0s : PeerBlocks) (c1s : PeerBlocks) (rhos : PeerBlocks) =>
+    either (fun (u : Unit) => wrkBlkOut wrkLateMessage blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlkOut wrkBadRound blkZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBlkOut wrkBadParams blkZero)
+              (fun (u3 : Unit) =>
+                (fun (chk : WrkCode) =>
+                  either (fun (u4 : Unit) => wrkBlkOut chk blkZero)
+                    (fun (u4 : Unit) => wrkBlkOut wrkOk (wkpXorAllBlocks n rhos))
+                    (wrkIsOk chk))
+                (wkpCheckAllComs sid 1w idx n c0s c1s rhos))
+              (wrkValidN n))
+          (wEq phase 3w))
+      (wEq late 0w)
+def wkpBucketStep : Word -> Word -> Word -> Word -> Block128 -> ATriple -> ATriple -> PeerBits -> PeerBlocks -> WrkTripleOut :=
+  fun (phase : Word) (late : Word) (me : Word) (n : Word) (delta : Block128) (acc : ATriple) (nxt : ATriple) (openBits : PeerBits) (openMacs : PeerBlocks) =>
+    either (fun (u : Unit) => wrkTripleOut wrkLateMessage atZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkTripleOut wrkBadRound atZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkTripleOut wrkBadParams atZero)
+              (fun (u3 : Unit) =>
+                (fun (dBit : ABit) =>
+                  (fun (chk : WrkCode) =>
+                    either (fun (u4 : Unit) => wrkTripleOut chk atZero)
+                      (fun (u4 : Unit) =>
+                        (fun (d : Word) =>
+                          (fun (zBase : ABit) =>
+                            wrkTripleOut wrkOk
+                              (aTriple (wkpABitXor (atX acc) (atX nxt)) (atY acc)
+                                (either (fun (u5 : Unit) => zBase) (fun (u5 : Unit) => wkpABitXor zBase (atX nxt)) (wEq d 1w))))
+                          (wkpABitXor (atZ acc) (atZ nxt)))
+                        (wkpXorPeerBits me n (abBit dBit) openBits))
+                      (wrkIsOk chk))
+                  (wkpCheckPeers me n delta (abKey dBit) openBits openMacs))
+                (wkpABitXor (atY acc) (atY nxt)))
+              (wrkValidParty me n))
+          (wEq phase 3w))
+      (wEq late 0w)
+-- Stage 4 & 5: Wire ops, Beaver AND prep, Garbling, Evaluation, Input, Output.
+def wkpWireXor : WrkWire -> WrkWire -> WrkWire :=
+  fun (u : WrkWire) (v : WrkWire) =>
+    wrkWire (wkpABitXor (wwMask u) (wwMask v)) (blkXor (wwLabel0 u) (wwLabel0 v)) (wXor (wwHat u) (wwHat v)) (pbXor (wwActive u) (wwActive v))
+def wkpWireInv : Word -> Word -> Block128 -> WrkWire -> WrkWireOut :=
+  fun (me : Word) (n : Word) (delta : Block128) (u : WrkWire) =>
+    either (fun (u0 : Unit) => wrkWireOut wrkBadParams wrkWireZero)
+      (fun (u0 : Unit) =>
+        wrkWireOut wrkOk (wrkWire (wkpABitXorConstRaw me delta 1w (wwMask u)) (wwLabel0 u) (wwHat u) (wwActive u)))
+      (wrkValidParty me n)
+def wkpAndPrepare : Word -> Word -> Word -> Word -> Block128 -> ABit -> ABit -> ABit -> ATriple -> PeerBits -> PeerBits -> PeerBlocks -> PeerBlocks -> WrkPrepOut :=
+  fun (phase : Word) (late : Word) (me : Word) (n : Word) (delta : Block128) (lamU : ABit) (lamV : ABit) (lamW : ABit) (tri : ATriple) (dBits : PeerBits) (eBits : PeerBits) (dMacs : PeerBlocks) (eMacs : PeerBlocks) =>
+    either (fun (u : Unit) => wrkPrepOut wrkLateMessage abZero abZero abZero abZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkPrepOut wrkBadRound abZero abZero abZero abZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkPrepOut wrkBadParams abZero abZero abZero abZero)
+              (fun (u3 : Unit) =>
+                (fun (dShare : ABit) =>
+                  (fun (eShare : ABit) =>
+                    (fun (chk : WrkCode) =>
+                      either (fun (u4 : Unit) => wrkPrepOut chk abZero abZero abZero abZero)
+                        (fun (u4 : Unit) =>
+                          (fun (d : Word) =>
+                            (fun (e : Word) =>
+                              (fun (uv0 : ABit) =>
+                                (fun (uv1 : ABit) =>
+                                  (fun (uv : ABit) =>
+                                    (fun (r00 : ABit) =>
+                                      (fun (r01 : ABit) =>
+                                        wrkPrepOut wrkOk r00 r01 (wkpABitXor r00 lamV) (wkpABitXorConstRaw me delta 1w (wkpABitXor r01 lamV)))
+                                      (wkpABitXor r00 lamU))
+                                    (wkpABitXor uv lamW))
+                                  (wkpABitXorConstRaw me delta (wAnd d e) uv1))
+                                (either (fun (u5 : Unit) => uv0) (fun (u5 : Unit) => wkpABitXor uv0 (atX tri)) (wEq e 1w)))
+                              (either (fun (u6 : Unit) => atZ tri) (fun (u6 : Unit) => wkpABitXor (atZ tri) (atY tri)) (wEq d 1w)))
+                            (wkpXorPeerBits me n (abBit eShare) eBits))
+                          (wkpXorPeerBits me n (abBit dShare) dBits))
+                        (wrkIsOk chk))
+                    (wrkCodeOr (wkpCheckPeers me n delta (abKey dShare) dBits dMacs) (fun (u7 : Unit) => wkpCheckPeers me n delta (abKey eShare) eBits eMacs)))
+                  (wkpABitXor lamV (atY tri)))
+                (wkpABitXor lamU (atX tri)))
+              (wrkValidParty me n))
+          (wEq phase 4w))
+      (wEq late 0w)
+def wkpGarbSlot : Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 :=
+  fun (me : Word) (n : Word) (j : Word) (selfSlot : Block128) (macJ : Block128) (padJ : Block128) =>
+    either (fun (u : Unit) => blkZero)
+      (fun (u : Unit) => blkXor (either (fun (u2 : Unit) => macJ) (fun (u2 : Unit) => selfSlot) (wEq j me)) padJ)
+      (wLt j n)
+def wkpGarbleRow : Block128 -> Word -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> ABit -> GarbledRow :=
+  fun (sid : Block128) (me : Word) (n : Word) (andIdx : Word) (pq : Word) (delta : Block128) (lu0 : Block128) (lv0 : Block128) (lw0 : Block128) (r : ABit) =>
+    (fun (ks : KState) =>
+      (fun (selfSlot : Block128) =>
+        garbledRow
+          (wXor (wAnd (abBit r) 1w) (wAnd (lnLo (kq16 ks)) 1w))
+          (blkXor (pb0 (abMac r)) (blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks))))
+          (peerBlocks blkZero
+            (wkpGarbSlot me n 1w selfSlot (pb1 (abMac r)) (blk128 (lnLo (kq2 ks)) (lnHi (kq2 ks)) (lnLo (kq3 ks)) (lnHi (kq3 ks))))
+            (wkpGarbSlot me n 2w selfSlot (pb2 (abMac r)) (blk128 (lnLo (kq4 ks)) (lnHi (kq4 ks)) (lnLo (kq5 ks)) (lnHi (kq5 ks))))
+            (wkpGarbSlot me n 3w selfSlot (pb3 (abMac r)) (blk128 (lnLo (kq6 ks)) (lnHi (kq6 ks)) (lnLo (kq7 ks)) (lnHi (kq7 ks))))
+            (wkpGarbSlot me n 4w selfSlot (pb4 (abMac r)) (blk128 (lnLo (kq8 ks)) (lnHi (kq8 ks)) (lnLo (kq9 ks)) (lnHi (kq9 ks))))
+            (wkpGarbSlot me n 5w selfSlot (pb5 (abMac r)) (blk128 (lnLo (kq10 ks)) (lnHi (kq10 ks)) (lnLo (kq11 ks)) (lnHi (kq11 ks))))
+            (wkpGarbSlot me n 6w selfSlot (pb6 (abMac r)) (blk128 (lnLo (kq12 ks)) (lnHi (kq12 ks)) (lnLo (kq13 ks)) (lnHi (kq13 ks))))
+            (wkpGarbSlot me n 7w selfSlot (pb7 (abMac r)) (blk128 (lnLo (kq14 ks)) (lnHi (kq14 ks)) (lnLo (kq15 ks)) (lnHi (kq15 ks))))))
+      (blkXor (blkXor lw0 (blkMask (abBit r) delta)) (wkpXorActivePairs me n (abKey r) pbZero)))
+    (wkpHGarbleState sid me andIdx pq (blkXor lu0 (blkMask (wShr pq 1w) delta)) (blkXor lv0 (blkMask pq delta)))
+def wkpGarbleAnd : Word -> Block128 -> Word -> Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 -> ABit -> ABit -> ABit -> ABit -> WrkGarbOut :=
+  fun (phase : Word) (sid : Block128) (me : Word) (n : Word) (andIdx : Word) (delta : Block128) (lu0 : Block128) (lv0 : Block128) (lw0 : Block128) (r00 : ABit) (r01 : ABit) (r10 : ABit) (r11 : ABit) =>
+    either (fun (u : Unit) => wrkGarbOut wrkBadRound ggZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkGarbOut wrkBadParams ggZero)
+          (fun (u2 : Unit) =>
+            wrkGarbOut wrkOk (garbledGate
+              (wkpGarbleRow sid me n andIdx 0w delta lu0 lv0 lw0 r00)
+              (wkpGarbleRow sid me n andIdx 1w delta lu0 lv0 lw0 r01)
+              (wkpGarbleRow sid me n andIdx 2w delta lu0 lv0 lw0 r10)
+              (wkpGarbleRow sid me n andIdx 3w delta lu0 lv0 lw0 r11)))
+          (sAnd (wrkValidParty me n) (wLt 0w me)))
+      (wEq phase 4w)
+def wkpEvalSlot : Word -> Word -> Block128 -> Block128 -> Block128 -> Block128 :=
+  fun (n : Word) (j : Word) (accJ : Block128) (encJ : Block128) (padJ : Block128) =>
+    either (fun (u : Unit) => blkZero) (fun (u : Unit) => blkXor accJ (blkXor encJ padJ)) (wLt j n)
+def wkpEvalPeer : Block128 -> Word -> Word -> Word -> Block128 -> Word -> Block128 -> Block128 -> Block128 -> GarbledRow -> WrkEvAcc -> WrkEvAcc :=
+  fun (sid : Block128) (n : Word) (andIdx : Word) (pq : Word) (delta0 : Block128) (gIdx : Word) (luI : Block128) (lvI : Block128) (keyI : Block128) (row : GarbledRow) (acc : WrkEvAcc) =>
+    either (fun (u : Unit) => acc)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkEvAcc wrkBadMessage 0w pbZero)
+          (fun (u2 : Unit) =>
+            (fun (ks : KState) =>
+              (fun (rBit : Word) =>
+                (fun (mac0 : Block128) =>
+                  either (fun (u3 : Unit) => wrkEvAcc wrkBadMac 0w pbZero)
+                    (fun (u3 : Unit) =>
+                      (fun (sl : PeerBlocks) =>
+                        (fun (rs : PeerBlocks) =>
+                          wrkEvAcc wrkOk (wXor (weaBit acc) rBit)
+                            (peerBlocks blkZero
+                              (wkpEvalSlot n 1w (pb1 sl) (pb1 rs) (blk128 (lnLo (kq2 ks)) (lnHi (kq2 ks)) (lnLo (kq3 ks)) (lnHi (kq3 ks))))
+                              (wkpEvalSlot n 2w (pb2 sl) (pb2 rs) (blk128 (lnLo (kq4 ks)) (lnHi (kq4 ks)) (lnLo (kq5 ks)) (lnHi (kq5 ks))))
+                              (wkpEvalSlot n 3w (pb3 sl) (pb3 rs) (blk128 (lnLo (kq6 ks)) (lnHi (kq6 ks)) (lnLo (kq7 ks)) (lnHi (kq7 ks))))
+                              (wkpEvalSlot n 4w (pb4 sl) (pb4 rs) (blk128 (lnLo (kq8 ks)) (lnHi (kq8 ks)) (lnLo (kq9 ks)) (lnHi (kq9 ks))))
+                              (wkpEvalSlot n 5w (pb5 sl) (pb5 rs) (blk128 (lnLo (kq10 ks)) (lnHi (kq10 ks)) (lnLo (kq11 ks)) (lnHi (kq11 ks))))
+                              (wkpEvalSlot n 6w (pb6 sl) (pb6 rs) (blk128 (lnLo (kq12 ks)) (lnHi (kq12 ks)) (lnLo (kq13 ks)) (lnHi (kq13 ks))))
+                              (wkpEvalSlot n 7w (pb7 sl) (pb7 rs) (blk128 (lnLo (kq14 ks)) (lnHi (kq14 ks)) (lnLo (kq15 ks)) (lnHi (kq15 ks))))))
+                        (grSlots row))
+                      (weaSlots acc))
+                    (blkEq mac0 (blkXor keyI (blkMask rBit delta0))))
+                (blkXor (grMac0 row) (blk128 (lnLo (kq0 ks)) (lnHi (kq0 ks)) (lnLo (kq1 ks)) (lnHi (kq1 ks)))))
+              (wXor (grBit row) (wAnd (lnLo (kq16 ks)) 1w)))
+            (wkpHGarbleState sid gIdx andIdx pq luI lvI))
+          (wrkIsBit (grBit row)))
+      (sAnd (wrkIsOk (weaCode acc)) (wLt gIdx n))
+def wkpEvalAnd : Word -> Word -> Block128 -> Word -> Word -> Block128 -> Word -> Word -> PeerBlocks -> PeerBlocks -> ABit -> GarbledRow -> GarbledRow -> GarbledRow -> GarbledRow -> GarbledRow -> GarbledRow -> GarbledRow -> WrkEvalOut :=
+  fun (phase : Word) (late : Word) (sid : Block128) (n : Word) (andIdx : Word) (delta0 : Block128) (uHat : Word) (vHat : Word) (lu : PeerBlocks) (lv : PeerBlocks) (rPQ : ABit) (row1 : GarbledRow) (row2 : GarbledRow) (row3 : GarbledRow) (row4 : GarbledRow) (row5 : GarbledRow) (row6 : GarbledRow) (row7 : GarbledRow) =>
+    either (fun (u : Unit) => wrkEvalOut wrkLateMessage 0w pbZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkEvalOut wrkBadRound 0w pbZero)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkEvalOut wrkBadParams 0w pbZero)
+              (fun (u3 : Unit) =>
+                (fun (pq : Word) =>
+                  (fun (m0 : PeerBlocks) =>
+                    (fun (k0 : PeerBlocks) =>
+                      (fun (a0 : WrkEvAcc) =>
+                        (fun (a1 : WrkEvAcc) =>
+                          (fun (a2 : WrkEvAcc) =>
+                            (fun (a3 : WrkEvAcc) =>
+                              (fun (a4 : WrkEvAcc) =>
+                                (fun (a5 : WrkEvAcc) =>
+                                  (fun (a6 : WrkEvAcc) =>
+                                    (fun (a7 : WrkEvAcc) =>
+                                      either (fun (u4 : Unit) => wrkEvalOut (weaCode a7) 0w pbZero)
+                                        (fun (u4 : Unit) => wrkEvalOut wrkOk (weaBit a7) (weaSlots a7))
+                                        (wrkIsOk (weaCode a7)))
+                                    (wkpEvalPeer sid n andIdx pq delta0 7w (pb7 lu) (pb7 lv) (pb7 k0) row7 a6))
+                                  (wkpEvalPeer sid n andIdx pq delta0 6w (pb6 lu) (pb6 lv) (pb6 k0) row6 a5))
+                                (wkpEvalPeer sid n andIdx pq delta0 5w (pb5 lu) (pb5 lv) (pb5 k0) row5 a4))
+                              (wkpEvalPeer sid n andIdx pq delta0 4w (pb4 lu) (pb4 lv) (pb4 k0) row4 a3))
+                            (wkpEvalPeer sid n andIdx pq delta0 3w (pb3 lu) (pb3 lv) (pb3 k0) row3 a2))
+                          (wkpEvalPeer sid n andIdx pq delta0 2w (pb2 lu) (pb2 lv) (pb2 k0) row2 a1))
+                        (wkpEvalPeer sid n andIdx pq delta0 1w (pb1 lu) (pb1 lv) (pb1 k0) row1 a0))
+                      (wrkEvAcc wrkOk (wAnd (abBit rPQ) 1w)
+                        (peerBlocks blkZero
+                          (blkSelect (wLt 1w n) (pb1 m0)) (blkSelect (wLt 2w n) (pb2 m0))
+                          (blkSelect (wLt 3w n) (pb3 m0)) (blkSelect (wLt 4w n) (pb4 m0))
+                          (blkSelect (wLt 5w n) (pb5 m0)) (blkSelect (wLt 6w n) (pb6 m0))
+                          (blkSelect (wLt 7w n) (pb7 m0)))))
+                    (abKey rPQ))
+                  (abMac rPQ))
+                (wOr (wShl uHat 1w) vHat))
+              (sAnd (wrkValidN n) (sAnd (wrkIsBit uHat) (wrkIsBit vHat))))
+          (wEq phase 5w))
+      (wEq late 0w)
+def wkpInputMask : Word -> Word -> Word -> Word -> Block128 -> ABit -> Word -> PeerBits -> PeerBlocks -> WrkBitOut :=
+  fun (phase : Word) (late : Word) (me : Word) (n : Word) (delta : Block128) (lam : ABit) (xBit : Word) (peerBits : PeerBits) (peerMacs : PeerBlocks) =>
+    either (fun (u : Unit) => wrkBitOut wrkLateMessage 0w)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBitOut wrkBadRound 0w)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBitOut wrkBadParams 0w)
+              (fun (u3 : Unit) =>
+                (fun (chk : WrkCode) =>
+                  either (fun (u4 : Unit) => wrkBitOut chk 0w)
+                    (fun (u4 : Unit) => wrkBitOut wrkOk (wXor xBit (wkpXorPeerBits me n (abBit lam) peerBits)))
+                    (wrkIsOk chk))
+                (wkpCheckPeers me n delta (abKey lam) peerBits peerMacs))
+              (sAnd (wrkValidParty me n) (wrkIsBit xBit)))
+          (wEq phase 5w))
+      (wEq late 0w)
+def wkpInputLabel : Word -> Word -> Word -> Block128 -> Block128 -> Word -> WrkBlkOut :=
+  fun (phase : Word) (me : Word) (n : Word) (delta : Block128) (l0 : Block128) (xHat : Word) =>
+    either (fun (u : Unit) => wrkBlkOut wrkBadRound blkZero)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBlkOut wrkBadParams blkZero)
+          (fun (u2 : Unit) => wrkBlkOut wrkOk (blkXor l0 (blkMask xHat delta)))
+          (sAnd (wrkValidParty me n) (sAnd (wLt 0w me) (wrkIsBit xHat))))
+      (wEq phase 5w)
+def wkpOutputDecode : Word -> Word -> Word -> Block128 -> ABit -> Word -> PeerBits -> PeerBlocks -> WrkBitOut :=
+  fun (phase : Word) (late : Word) (n : Word) (delta0 : Block128) (lam : ABit) (wHat : Word) (peerBits : PeerBits) (peerMacs : PeerBlocks) =>
+    either (fun (u : Unit) => wrkBitOut wrkLateMessage 0w)
+      (fun (u : Unit) =>
+        either (fun (u2 : Unit) => wrkBitOut wrkBadRound 0w)
+          (fun (u2 : Unit) =>
+            either (fun (u3 : Unit) => wrkBitOut wrkBadParams 0w)
+              (fun (u3 : Unit) =>
+                (fun (chk : WrkCode) =>
+                  either (fun (u4 : Unit) => wrkBitOut chk 0w)
+                    (fun (u4 : Unit) => wrkBitOut wrkOk (wXor wHat (wkpXorPeerBits 0w n (abBit lam) peerBits)))
+                    (wrkIsOk chk))
+                (wkpCheckPeers 0w n delta0 (abKey lam) peerBits peerMacs))
+              (sAnd (wrkValidN n) (wrkIsBit wHat)))
+          (wEq phase 5w))
+      (wEq late 0w)
+def wkpSampleBlock : Seed -> Word -> Word -> WrkSampleOut :=
+  fun (sd : Seed) (tg : Word) (ix : Word) =>
+    elim (fun (z : CcSt) => WrkSampleOut)
+      (fun (a0 : Word) (a1 : Word) (a2 : Word) (a3 : Word) (a4 : Word) (a5 : Word) (a6 : Word) (a7 : Word) (a8 : Word) (a9 : Word) (a10 : Word) (a11 : Word) (a12 : Word) (a13 : Word) (a14 : Word) (a15 : Word) =>
+        wrkSampleOut wrkOk (blk128 a0 a1 a2 a3) (blk128 a4 a5 a6 a7) (blk128 a8 a9 a10 a11) (blk128 a12 a13 a14 a15))
+      (wkpSdExpandSeed sd sd tg ix)

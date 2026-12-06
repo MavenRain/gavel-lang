@@ -24,6 +24,7 @@ REPORT_TOOL = test/reporttool.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
+WRK_TOOL = test/wrktool.c host/engine.c host/wasmread.c
 # The crypto layer (S8): the C oracle of test/cryptotool.c. langc does not
 # link it; only build/cryptotool does.
 CRYPTO = src/crypto/u256.c src/crypto/bn254.c src/crypto/keccak.c src/crypto/poseidon.c
@@ -32,7 +33,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -81,6 +82,10 @@ build/bristoltool: $(BRISTOL_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/bristoltool $(BRISTOL_TOOL)
 
+build/wrktool: $(WRK_TOOL) $(HEADERS)
+	mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Werror -Isrc -Ihost -o build/wrktool $(WRK_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -93,8 +98,9 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(JSON_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(TFHE_TOOL)
 	$(CC) $(CLANG_FLAGS) $(BRISTOL_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(WRK_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

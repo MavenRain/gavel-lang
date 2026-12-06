@@ -941,6 +941,95 @@ done
 [ "$bsims" -eq 16 ] || { echo "FAIL bristol sim count: $bsims, want 16"; fail=$((fail + 1)); }
 [ "$bvecs" -eq 11042 ] || { echo "FAIL bristol sim vectors: $bvecs, want 11042"; fail=$((fail + 1)); }
 echo "bristol sim: $bsims circuits, $bvecs vectors, $bbad mismatches"
+# S14b (Q-S14b-1..Q-S14b-8): WRK authenticated garbling party module.
+# Builds domain/wrk.lang into a dedicated Wasm module (zero crypto imports),
+# checks R0 no-trap via notraptool, verifies eval vs enginetool differential
+# rows + KATs (gf128Mul, wrkTranspose32, sampled Chou-Orlandi Base OT + bad
+# point refusals), and runs the honest + tamper multi-party WRK suite.
+wtraps=0
+wkat=0
+wkat_mis=0
+wsuite_line="wrk suite: 0 honest, 0 tamper, 1 mismatches"
+if ! build/langc --kit build domain/wrk.lang -o "$tmp/wrk.wasm" 2>"$tmp/wrk.err"; then
+  echo "FAIL wrk build: $(head -n 1 "$tmp/wrk.err")"
+  fail=$((fail + 1))
+else
+  if ! build/notraptool "$tmp/wrk.wasm" 2>"$tmp/wrk-nt.err"; then
+    echo "FAIL wrk notrap: $(head -n 1 "$tmp/wrk-nt.err")"
+    wtraps=1
+    fail=$((fail + 1))
+  fi
+  echo "wrk build: 1 module, $wtraps traps"
+  status=0
+  wkat_out=$(build/wrktool kat "$tmp/wrk.wasm" 2>"$tmp/wkat.err") || status=$?
+  case "$status:$(test -s "$tmp/wkat.err" && echo nonempty || echo empty):$wkat_out" in
+    '0:empty:wrk kat: 31 checked, 0 mismatches')
+      wk=${wkat_out#wrk kat: }
+      wkat=${wk%% *}
+      ;;
+    *)
+      echo "FAIL wrk kat: exit $status: $wkat_out $(head -n 1 "$tmp/wkat.err" | cut -c1-120)"
+      wkat_mis=$((wkat_mis + 1))
+      fail=$((fail + 1))
+      ;;
+  esac
+  for wrow in \
+    "wrkGf128Mul 2 0 0 0 0 0 0 2147483648|wrkGf128Mul at:64:2,0,0,0,0,0,0,2147483648 out:5" \
+    "wrkOpenVerify 3 0 1 2 3 4 10 20 30 40 1 11 22 29 44|wrkOpenVerify at:64:3,0,1,2,3,4,10,20,30,40,1,11,22,29,44 out:1" \
+    "wrkOpenVerify 3 0 1 2 3 4 10 20 30 40 1 12 22 29 44|wrkOpenVerify at:64:3,0,1,2,3,4,10,20,30,40,1,12,22,29,44 out:1" \
+    "wrkCommit 1 2 3 4 0 7 2 10 20 30 40|wrkCommit at:64:1,2,3,4,0,7,2,10,20,30,40 mem:152:9" \
+    "wrkTranspose32 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0|wrkTranspose32 at:64:2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 mem:320:32"; do
+    weval=${wrow%%|*}
+    weng=${wrow#*|}
+    wkat=$((wkat + 1))
+    estatus=0
+    ewant=$(build/langc --kit eval domain/wrk.lang $weval 2>/dev/null) || estatus=$?
+    gstatus=0
+    egot=$(printf '%s\n' "$weng" | build/enginetool "$tmp/wrk.wasm" - 2>/dev/null) || gstatus=$?
+    # Pinned wrkOpenVerify results: MAC = K xor b*Delta verifies (0 0 = WRK_OK)
+    # and a changed MAC word is refused (0 4 = WRK_BAD_MAC). Equality of the 2
+    # engines alone cannot see a MAC check that both engines skip.
+    wpin=$ewant
+    case "$weval" in
+      'wrkOpenVerify '*' 11 22 29 44') wpin='0 0' ;;
+      'wrkOpenVerify '*' 12 22 29 44') wpin='0 4' ;;
+    esac
+    if [ "$estatus" -ne 0 ] || [ "$gstatus" -ne 0 ] || [ "$ewant" != "$egot" ] || [ "$ewant" != "$wpin" ]; then
+      echo "FAIL wrk diff $weval: eval($estatus)=$ewant eng($gstatus)=$egot pin=$wpin"
+      wkat_mis=$((wkat_mis + 1))
+      fail=$((fail + 1))
+    fi
+  done
+  echo "wrk kat: $wkat checked, $wkat_mis mismatches"
+  status=0
+  wsuite_out=$(build/wrktool suite "$tmp/wrk.wasm" 2>"$tmp/wsuite.err") || status=$?
+  case "$status:$(test -s "$tmp/wsuite.err" && echo nonempty || echo empty):$wsuite_out" in
+    '0:empty:wrk suite: '*' honest, '*' tamper, 0 mismatches')
+      wsuite_line="$wsuite_out"
+      ;;
+    *)
+      echo "FAIL wrk suite: exit $status: $wsuite_out $(head -n 1 "$tmp/wsuite.err" | cut -c1-120)"
+      fail=$((fail + 1))
+      ;;
+  esac
+  status=0
+  build/wrktool run "$tmp/missing.wasm" test/bristol/single.lang --n 2 --in 00 >/dev/null 2>"$tmp/wbad.err" || status=$?
+  if [ "$status" -ne 1 ] || ! rg -q 'malformed circuit' "$tmp/wbad.err"; then
+    echo "FAIL wrk bad circuit: exit $status $(head -n 1 "$tmp/wbad.err")"
+    fail=$((fail + 1))
+  fi
+  # A Bristol gate row that declares 2 outputs must be refused: the first gate
+  # row of single-fp.txt with field 2 rewritten from 1 to 2, on a valid module.
+  awk 'hit == 0 && NF >= 5 && ($NF == "AND" || $NF == "XOR" || $NF == "INV") { $2 = 2; hit = 1 } { print }' \
+    test/bristol/single-fp.txt >"$tmp/wrk-nout2.txt"
+  status=0
+  build/wrktool run "$tmp/wrk.wasm" "$tmp/wrk-nout2.txt" --n 2 --in 00 >/dev/null 2>"$tmp/wbad2.err" || status=$?
+  if [ "$status" -ne 1 ] || ! rg -q 'malformed circuit' "$tmp/wbad2.err"; then
+    echo "FAIL wrk bad gate row: exit $status $(head -n 1 "$tmp/wbad2.err")"
+    fail=$((fail + 1))
+  fi
+  echo "$wsuite_line"
+fi
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

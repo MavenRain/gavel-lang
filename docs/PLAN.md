@@ -352,6 +352,16 @@ the crypto prelude in Wasm).
 | 2026-12-04 | Q-S14-6 "(a) Keep 1080 s budget and 10/13/2/6 claim counts": keep the 1080 s full-gate CPU budget, target `< 10 s` CPU for the S14 solo block, keep section 6 counts at 10/13/2/6 (`M1` stays `ASSUMED`, `src/front/report.c` and `test/report/*.json` unchanged), and add `docs/BRISTOL-CIRCUIT.md`. (USER, S14 s1) |
 | 2026-12-04 | Q-S14-7 "(a) Accept V4": the u5 survivor `V4` (the `out != want_out \|\| a >= out \|\| b >= out` check of `parse_gate_2in` in `test/bristoltool.c` disabled) is a documented consequence of Q-S14-4 (b): `test/gate.sh` has no negative parser rows. No src or test edit; u4 stays valid. (USER, S14 s7) |
 | 2026-12-04 | Q-S14-8 "(a) Add OI-48": the committee arena limit (`n = 512` and `n = 1024` exit 1 with `langc: OOM: com: the arena limit is reached` under `langc --kit bristol`, while `n = 256` passes) becomes `OI-48` in section 13, with notes in `docs/BRISTOL-CIRCUIT.md` and `docs/STATUS.md`. (USER, S14 s7) |
+| 2026-12-04 | Q-S14b-1 "(a) Dedicated domain/wrk.lang module": compile `domain/wrk.lang` separately (`t1r.wasm` untouched) with pure per-step functional entries for all 5 WRK stages and explicit `WrkCode` error values (never traps). (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-2 "(a) Reuse existing kernels (zero src/wasm.c changes)": Chou-Orlandi Base OT on BN254 G1 (`ptMulC`, precomputed `a^2*G`) + `keccakFC`, KOS15 COT (`sdExpand` ChaCha20 PRG + `32x32` tiled transpose + `GF(2^128)` check), domain-separated Keccak-256 (`keccakFC`) garbling/TCCR/commit, ChaCha20 (`sdExpand`) PRF/seed. Closes `OI-15`. (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-3 "(a) Dishonest majority n in 2..8, B = 3, zero host crypto": up to `n - 1` corrupt (`OI-14` abort), `2 <= n <= 8` with flat `PeerBlocks`, configurable bucket size `B` (default `3`), host-parsed S14 Bristol Fashion `{AND, XOR, INV}` circuits with zero crypto in host. (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-4 "(a) Explicit Seed slot input, zero Wasm imports": 8-`Word` (32 B) `Seed` expanded via domain-separated `sdExpand`; S14b `build/wrktool` uses deterministic test seeds by default (`--seed HEX` override), S14c `gaveld` passes `getentropy(32)` (`OI-41` updated). (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-5 "(a) Keep Sealed untouched for T1, add WRK share types": keep `Sealed` unchanged for T1 replay (`release`, `REFUSE_PEEK`, `test/gaveld/*`, `test/demo/*`); add concrete WRK share types (`Block128`, `PeerBlocks`, `ABit`, `ATriple`, `GarbledRow`, `GarbledGate`, `WrkWire`) in `domain/domain.lang`; close `OI-15` and `OI-31`; keep `OI-39`, `OI-47`, `OI-48` open; keep section 6 counts `10/13/2/6` unchanged. (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-6 "(a) C99 build/wrktool verifier and gate/u3 split": `test/wrktool.c` -> `build/wrktool` (`cc -O2`, `check-clang`, linking `host/engine.c` + `host/wasmread.c`, zero crypto in C except test-only `gf128_mul_ref` in `kat`) drives `n` isolated `Engine`s on in-memory links; gate runs `notraptool`, KATs + eval-vs-enginetool diff, sampled Base OT + full KOS15/LaAND/aAND/garble/eval + tamper suite; u3 runs full 128-bit Base OT (`n = 2, 3, 4`), `tally7`, `auction-fp`. (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-7 "(a) Docs, 1080 s gate budget, check-time loop gating": add `docs/WRK-PROTOCOL.md`, update `PLAN.md`, `STATUS.md`, `host/README.md`, `AGENTS.md`; keep `1080 s` full-gate CPU budget; check-time gate WRK prelude loops (`wrkGateBlk`/`wrkGateW32`, like `ccGate`). (USER, S14b s1) |
+| 2026-12-04 | Q-S14b-8 "(a) Single slice u0..u7": execute S14b as one `u0..u7` slice. (USER, S14b s1) |
+| 2026-12-04 | S14b s2b solo budget "(a) Keep full S14b gate suite": keep all 9 honest cases (`B = 3`, `n = 2, 3, 4`), the tamper checks, and the real Base OT checks in `test/gate.sh` (measured u2 solo `34.09 s` CPU) and record the measured solo/u4 budgets in u6 docs under the `1080 s` full-gate CPU budget. (USER, S14b s2b) |
+| 2026-12-05 | S14b s8 u5 gaps "(b) Close all 5 real test gaps": patch `test/gate.sh` (`D7` pinned `wrkOpenVerify` rows, `H1` 2-output Bristol gate row refusal) and `test/wrktool.c` (`D3` slot-0 Base OT key regression golden in `kat_base_ot`, `H3` + `H4` `run_preproc_triples_ex` + 1 control + 3 `preproc bad slot` tamper cases -> `22 tamper`), verify `5/5` kills on rerun, and re-baseline the u7 want (`W/s14b/gate-s14b-s8-want.txt`). (USER, S14b s8) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -545,7 +555,7 @@ discharged.
 | Z4 | The T2 relation is the guest relation | AT TARGET (T2) | golden files (`noir/gavel/src/lib.nr` and `test/noir/{auction,none}.nr` from `langc noir`, `noir/{elig,outcome,share}` KATs from `build/cryptotool noirkat DIR`, plus offline `nargo 1.0.0` 37/37 tests; `noir/outcome` has 4 publics vs guest `outcomeVrf` 3, OI-47; Q-S12-1 to Q-S12-9 (a)) |
 | M1 | MPC security and the corruption model | ASSUMED | the WRK proof (Wang, Ranellucci, Katz, CCS 2017): malicious, up to n - 1 corrupt members, abort possible (Q-S1-1 (b)) |
 | M2 | Private, authenticated channels between members | EXTERNAL | the TLS proxy of each member (Q-S1-9 (b)) |
-| M3 | The OS seed is uniform and fresh for each run | ASSUMED | getentropy (Q-S1-10 (a)); the guest takes the seed as a `Seed` of 8 Words and expands it with `sdExpand` (Q-S8c-2); no host entry gives the seed before S14b and S14c (OI-41) |
+| M3 | The OS seed is uniform and fresh for each run | ASSUMED | getentropy (Q-S1-10 (a)); the guest takes the seed as a `Seed` of 8 Words and expands it with `sdExpand` (Q-S8c-2); S14b `build/wrktool` supplies deterministic test seeds (`--seed HEX` override), while `getentropy(32)` in `gaveld` member mode is S14c (OI-41) |
 | Z5 | Soundness of the TFHE share proof | ASSUMED | proof system (Q-S1-8 (a)) |
 | K1 | Poseidon is collision resistant | ASSUMED | the S8a def of Poseidon (Q-S8-5 (a), Q-S8-8 (a)) |
 | K2 | keccak-256 is a random oracle for the Schnorr challenge | ASSUMED | the S8a def of `schnorrCheck` (Q-S8-6 (a), Q-S8-8 (a)) |
@@ -706,9 +716,13 @@ eligibility witness; the canonical coordinate check.
   topological wire IDs and tail outputs, `REFUSE_BRISTOL` before stdout),
   verified by `build/bristoltool` (`test/bristoltool.c`: strict format/DAG
   checks on all circuits, 64-way exhaustive simulation when `inputs <= 12`).
-  The module runs the rounds of one member in S14b (Q-S1-2 (b)): base OT, OT
-  extension, the authenticated preprocessing, the garbling and the
-  evaluation (OI-15). M1 is ASSUMED.
+  The in-module WRK party program is built in S14b (`docs/WRK-PROTOCOL.md`,
+  Q-S1-2 (b), Q-S14b-1 to Q-S14b-8): `domain/wrk.lang` exports 34 pure per-step
+  entries for all 5 WRK stages (init, Chou-Orlandi Base OT on BN254 G1, KOS15
+  COT, `LaAND`/`aAND` preprocessing with bucketing `B = 3`, TCCR garbling,
+  evaluation and I/O decode) over flat share types in `domain/domain.lang`
+  (closing `OI-15` and `OI-31`), verified in memory by `build/wrktool`
+  (`test/wrktool.c`, zero crypto in C). M1 remains ASSUMED.
 - T5: the JSON report, built in S11 (`docs/REPORT-JSON.md`, Q-S11-1 to
   Q-S11-8 (a)): `langc [--kit] report PROG` (`src/front/report.c`,
   `src/jsonout.c`, `host/jsonin.c`, `host/jcs.c`) writes RFC 8785 (JCS)
@@ -864,7 +878,7 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S12 | T2: the ZK relation export (Q-S0-9 (a), Q-S0-10 (a)) and the TFHE share relation (Q-S1-8 (a)), `docs/NOIR-RELATIONS.md`. Built (Q-S12-1 to Q-S12-9 (a)): `langc [--kit] noir PROG` (`src/front/noir.{c,h}`, `src/main.c`, sharing `report_params` in `src/front/report.{c,h}`, ratify-lang `08cfe5d` S13 lib form) emitting `RULE_`/`RESERVE_`/`N_`/`T_` globals per closed `Params` def and `r_elig`, `r_outcome` (`bids_cm` 4th public OI-47, `noSale = (0, 0)` OI-44) and `r_share` (centered `|e| <= bnd`, `k = wrap + 1`, `share_cm`, LWE test defaults OI-16), `REFUSE_NOIR` on name clashes or `u32` overflow; packages `noir/{gavel,elig,outcome,share}`; `build/cryptotool noirkat DIR` (6 KAT files); goldens `test/noir/auction.{lang,nr}`, `none.{lang,nr}`, `refuse/clash.lang`; S8b `test/noir/{elig,elig2,outcome,share}` untouched. Gate block (`test/gate.sh:682-751`) alone (u2): 1.35 s real, 1.29 s CPU, 183 MB max RSS (< 10 s, Q-S12-4 (a)). Offline `nargo 1.0.0` validation (u3, outside gate, Q-S12-3 (a)): 13 steps rc 0, 0 warnings, 36/36 tests (elig 7, outcome 13, share 16), ACIR/Brillig 7595/0, 10226/17, 13336/8 (expression width not measured), peak 248.2 MiB max RSS, 16.458 s wall / 17.360 s nargo CPU, S8b Prover cross-check 0 mismatches. Full u4 gate GREEN on `343e313`: adds `noir rows: 2 checked`, `noir refusals: 1 checked`, `noir package: 1 checked`, `noir io: 1 checked`, `noir kat: 6 checked` (38 kept lines, 0 failures); children CPU 853.2 s (within 1080 s budget, Q-S12-4 (a); S11 close 944.7 s), wall 948.4 s, peak tree RSS 2109984 kB, 0 warnings. Full u7 close gate GREEN (`EXIT 0`, `CMP rc 0` vs `gate-s12-u4-want.txt`, 0 warnings, peak tree RSS 2831696 kB, children CPU 1113.3 s / wall 1368.6 s, +33.3 s over 1080 s under two concurrent gates, cause not measured, USER accepted). Mutants (u5): C/KAT 10/10 testable KILLED, 0 SURVIVED, 2 NOT TESTABLE (`C11`, `C12`); Noir emitter 26/27 KILLED, 1 SURVIVED (`D10` `assert(N <= 65536)` in `noir/gavel/src/lib.nr`, real total 27, `N = 65537` test fit not measured). Review validation: the zero-handle, zero-price sale regression fails before the fix and passes with the fix; 37/37 Noir tests and all 3 witness fixtures pass. New open item: OI-47. | DONE |
 | S13 | T3: the FHE compare circuit, the depth bound (F1), the share checks (Q-S1-4 (b), OI-16), `docs/TFHE-CIRCUIT.md`. Built (Q-S13-1 to Q-S13-6 (a)): `langc [--kit] tfhe PROG [--bids M] [--bits W]` (`src/front/tfhe.{c,h}`, `src/main.c`, defaults `M = 8`, `W = 16`, ranges `2..1024`, `1..64`, RFC 8785 JCS JSONL with `program.tfhe_params` and `circuit` per closed `Params` def); balanced tournament tree + prefix comparator (`emit_gt`), constant folding, static F1 bootstrap depth bound `B(rule, M, W)` (`NOT` cost 0, two-input gates cost 1), `REFUSE_DEPTH` on `reserve >= 2^W` or `gate_count > 65536` before stdout, `SIGPIPE` IO guard; pinned CGGI 128-bit parameters `V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128` (`LWE_N = 918`, `Q = 2^64`, `B = 2^46`, keygen `EXTERNAL`, closing OI-16) emitted in `program.tfhe_params` and `src/front/noir.c` (`TFHE_LWE_N/Q/B`, `tfhe_params_in_range` in `noir/share/src/main.nr`); `build/tfhetool` (`test/tfhetool.c`) independent JCS/schema/depth verifier + 64-way bit-parallel clear Boolean simulator (`8 circuits, 12564 vectors, 0 mismatches`, exhaustive on `small2`/`small3`, edge + 512 random on `auction`/`zero`); goldens `test/tfhe/{auction,zero,none,small2,small3}.jsonl` and `refuse/resbig.lang`; guest `DecShare`, `DecShares` (`DEC_SHARE_BOUND = 1024` in `src/front/check.c`, `test/check/dec-shares-bound.lang`), `dsHas`, `dsCountFrom`, `checkShares` (`test/crypto/share-check.lang`, 5 evals; OI-45 `crypto.lang` check `+0.01 s`), T1 `shareVrfT1` (`domain/t1.lang`, 592 slot bytes `64..656`, `test/ir/t1-rows.txt` +2 D/+1 E/+1 I), `gaveld` `KIND_SHARE` (`host/gaveld.c`, standalone `share`, `test/gaveld/share.{txt,want}`). Solo S13 gate block (u2): `1.90 s` CPU (`2.69 s` real, `180.8 MiB`). Offline `nargo 1.0.0` (u3): 14/14 checks rc 0, 0 warnings, 38/38 tests (elig 7, outcome 14, share 17), ACIR/Brillig 7595/0, 10241/17, 13336/8, peak `234 MiB`; standalone `tfhetool` `0.057 s` CPU (`69.8 MiB`). u4c root-caused a 4 GiB tree RSS cap hit in `t1 rows` to Node `v23.10.0` Liftoff allocating `8.71 GiB` compiling `admitT1` (identical in HEAD and S13); USER ruled Option (b) switching `test/gate.sh` t1 node batches from `--liftoff --no-wasm-tier-up` to `--no-liftoff` (superseding S9b `D-u5-3`). Full u4 gate GREEN on `ab468e6`: 43 kept lines (`EXIT 0`, 0 failures, 0 warnings), children CPU `774.1 s` (within 1080 s budget), wall `801.1 s`, peak tree RSS `1963536 kB` (`1.87 GiB`). u7 close gate GREEN on `ab468e6` (after u6 docs): `EXIT 0`, `CMP rc 0` vs the u4 kept lines (`07cae934`, 43 lines), 0 failures, 0 warnings, children CPU `832.8 s` (within 1080 s budget, two other repo gates running), wall `923.6 s`, peak tree RSS `1865664 kB` (`1.78 GiB`), binaries byte-identical before and after `make -B`. Mutants (u5, copy-tree): 30/30 KILLED, 0 SURVIVED, 0 INVALID (`T1..T12` 12/12 incl. 6/6 live `tfhetool` kills; `S1..S5` 5/5; `D1..D5` 5/5; `G1..G3` 3/3; `N1..N5` 5/5 incl. 4/4 `nargo` kills). | DONE |
 | S14 | T4: the Bristol Fashion circuits for WRK (Q-S1-1 (b)), `docs/BRISTOL-CIRCUIT.md`. Built (Q-S14-1 to Q-S14-6): `langc [--kit] bristol PROG [--kind auction\|tally] [--params NAME] [--bids M] [--bits W]` (`src/front/bristol.{c,h}`, `src/main.c`, sharing `report_params`, defaults `--kind auction`, `M = 8` in `2..1024`, `W = 16` in `1..64`) emitting KU Leuven Bristol Fashion `{AND, XOR, INV}` circuits with 1-AND-per-bit Kolesnikov-Schneider comparator and Free-XOR mux (T3 auction semantics, A4 tie-break, `secondPrice` reserve floor), `(n - hw(n))`-AND column-compression tally popcount (`sum >= ta`, `ta > n` single constant-0 gate), lazy `zero = XOR(0, 0)` tail alignment, `REFUSE_BRISTOL` before stdout, and `SIGPIPE` IO guard; `build/bristoltool` (`test/bristoltool.c`, `tcc` + `check-clang`) strict format/DAG verifier on all circuits + 64-way exhaustive simulation when `inputs <= 12` (`Q-S14-4 (b)`); 7 fixtures and 16 goldens under `test/bristol/` (totals: 7272 gates, 2829 ANDs, 11042 vectors, 150992 bytes). Solo S14 + usage block (u2): `2.51 s` CPU (`2.66 s` real, `175.6 MiB`), 0 FAIL. Standalone verification (u3): T3 vs T4 vs Python oracle `10880` exhaustive vectors, 0 mismatches; `M = 2, W = 64` 4 circuits structural pass; tally `--kit` scaling `n = 12` exhaustive (`4096` vectors), `n = 13` structural, `n = 256` (`0.633 s` CPU, `574.0 MiB`), `n = 512`/`1024` rc `1` `langc: OOM: com: the arena limit is reached` (which allocation fills the arena: not measured); `ta = 0` unreachable under G1-G3. Full u4 gate GREEN on `23cf008`: 47 kept lines (s13 43 + 4 bristol lines: `bristol rows: 16`, `bristol refusals: 5`, `bristol io: 1`, `bristol sim: 16 circuits, 11042 vectors, 0 mismatches`), `EXIT 0`, 0 failures, 0 warnings, children CPU `975.3 s` (within 1080 s budget), wall `1080.2 s`, peak tree RSS `1279824 KiB` (`1.22 GiB`), binaries unchanged. Mutants (u5, copy-tree): `34/35` KILLED, `1` SURVIVED, `0` BUILD_FAIL, `0` GUARD_FAIL (`B1..B20` 20/20 incl. 16/16 live `bristoltool` semantic kills; `M1..M3` 3/3; `V1..V5, C1..C5` 9/10 with `V4` weakened `parse_gate_2in` DAG guard surviving per `Q-S14-4 (b)` no negative parser tests; `G1..G2` 2/2). `OI-31` updated to "until S14b"; `OI-47` kept open (`Q-S14-5 (a)`); `V4` accepted (`Q-S14-7 (a)`); new `OI-48` committee arena limit (`Q-S14-8 (a)`). Close gate (u7) on `23cf008` (after u6 docs): `EXIT 0`, `CMP rc 0` vs the u4 kept lines (`af7690fc`, 47 lines), 0 failures, 0 warnings, children CPU `771.8 s` (within 1080 s budget), wall `799.0 s`, peak tree RSS `1944528 KiB` (`1.85 GiB`), binaries byte-identical before and after `make -B`. | DONE |
-| S14b | T4 part 2: the WRK party program in the module (Q-S1-2 (b)): base OT, OT extension, preprocessing, garbling, evaluation (OI-15). | |
+| S14b | T4 part 2: the WRK party program in the module (Q-S1-2 (b)), `docs/WRK-PROTOCOL.md`. Built (Q-S14b-1 to Q-S14b-8): WRK prelude and concrete share types (`WrkCode`, `Block128`, `PeerBlocks`, `PeerBits`, `ABit`, `ATriple`, `GarbledRow`, `GarbledGate`, `WrkWire`, `Word32`) appended to `domain/domain.lang` (lines 1967-2932, `Sealed` untouched for T1 replay, check-time loop gating `wrkGateBlk`/`wrkGateW32`); dedicated `domain/wrk.lang` module (`1,859,248 B`, 34 pure exports, `0` Wasm imports, `44` functions, `2` Wasm pages, `build/notraptool` `0` traps, `domain/t1.lang` unchanged at `7,569,350 B`) implementing Stage 0 init, Stage 1 Chou-Orlandi Base OT on BN254 G1 (`ptMulC`, precomputed `a^2*G`, `keccakFC` `0x4b570001w`), Stage 2 KOS15 COT (`sdExpand` 4-chunk ChaCha20 PRG, `32x32` tiled transpose, `GF(2^128)` check), Stage 3 `LaAND`/`aAND` + coin-flip bucketing `B = 3`, and Stages 4-5 TCCR garbling/eval/I/O decode; `build/wrktool` (`test/wrktool.c`, `cc -std=c99 -O2 -Wall -Werror`, `make check-clang` 0 warnings, links `host/engine.c` + `host/wasmread.c`, zero crypto in C except test-only `gf128_mul_ref` in `kat`) with `kat`/`run`/`suite`; `test/gate.sh` adds 3 WRK kept lines (`wrk build: 1 module, 0 traps`, `wrk kat: 36 checked, 0 mismatches`, `wrk suite: 9 honest, 22 tamper, 0 mismatches`, 50 total kept lines, post-s8 want `W/s14b/gate-s14b-s8-want.txt`). Solo block (u2 pre-s8, `19 tamper`): `34.09 s` CPU (`34.71 s` real, `262.8 MiB` RSS; s2b ruling `(a)` kept full suite); standalone after s8 (`22 tamper`): `kat` `4.65 u + 0.12 s`, `suite` `35.19 u + 0.49 s` (post-s8 solo block not measured). Standalone verification (u3): full 128-bit Base OT (`--baseot full`, `B = 3`) PASS for `single-fp` (`n = 2`, `111.42 s` real / `17.9 MiB`), `small2-fp` (`n = 3`, `324.31 s` / `25.2 MiB`), `tally4` (`n = 4`, `673.81 s` / `32.3 MiB`, `~0.42 s/OT`); `tally7` (`n = 7`), `auction-fp` (`n = 2, 3`), custom seed, malformed refusals before Wasm load; 34 rows x 5 engines 0 mismatches; `OI-48` `langc` RSS (`check-wrk` `188.0 MiB`, `build-wrk` `262.9 MiB`, `build-t1` `658.6 MiB`, `n = 256` tally `0.47 s` CPU / `457.7 MiB`). Full u4 gate GREEN (pre-s8 `19 tamper`): `EXIT 0`, `guard none`, 50 kept lines, `1032.0 s` children CPU (within `1080 s` budget), `1068.8 s` wall, `1389008 KiB` (`1.32 GiB`) peak tree RSS, binaries unchanged. Copy-tree mutants (u5, 32 mutants, `0` KILLED_BUILD, `0` GUARD_FAIL, `0` TREE_DRIFT): s7 `23/32` KILLED (`W1..W6` 6/6, `D1..D14` 12/14, `H1..H8` 3/8, `G1..G4` 2/4, peak `272000 KiB`), then s8 ruling `(b)` closed all 5 real test gaps (`D3` regression golden pin, `D7` pinned `wrkOpenVerify` gate rows, `H1` 2-output gate row refusal, `H3`/`H4` `preproc bad slot 0..2`), rerun `5/5` KILLED -> `28/32` KILLED (the 4 remaining survivors `G3, G4, H7, H8` are expected; the other 27 mutants were last run at s7). Closes `OI-15` and `OI-31`, updates `OI-41` and `OI-48`, keeps `OI-39`/`OI-47` open and section 6 counts `10/13/2/6` unchanged. Close gate (u7) on `c622701` (after s8 fixes and u6 docs): `EXIT 0`, `CMP rc 0` vs `W/s14b/gate-s14b-s8-want.txt` (`bb06209c`, 50 lines), `guard none`, 0 failures, 0 warnings, children CPU `1042.9 s` (`831.9 u + 211.0 s`, within `1080 s` budget), wall `1089.3 s`, peak tree RSS `1394608 KiB` (`1.33 GiB`), all 12 `build/` binaries byte-identical before and after `make -B`. | DONE |
 | S14c | `gaveld` member mode: the TCP links (Q-S1-9 (b)), the OS seed, the WRK rows (OI-18). | |
 | S15 | A1: canonical forms and `langc fmt`. | |
 | S16 | A2: `langc check --json`. | |
@@ -949,8 +963,15 @@ Design notes from S7:
   run (Q-S1-1 (b)). An aborted auction is a loss of liveness, not of
   safety. Stated in T5 (S11, Q-S11-8 (a), `program` line
   `"leaks":["OI-10","OI-14"]` and `docs/REPORT-JSON.md`).
-- OI-15 The base OT, the OT extension, the garbling hash and the PRF of
-  the WRK port are fixed at S14b (a question then). No sibling source.
+- OI-15 CLOSED at S14b (Q-S14b-2 (a), `docs/WRK-PROTOCOL.md`). Pinned WRK
+  primitives in `domain/domain.lang` and `domain/wrk.lang` (zero `src/wasm.c`
+  changes): Chou-Orlandi Base OT on BN254 G1 (`ptMulC`, precomputed `a^2*G`,
+  `keccakFC` tag `0x4b570001w`), KOS15 COT (`sdExpand` ChaCha20 PRG tag
+  `0x57524b04w`, `32x32` tiled transpose `wrkTranspose32`, `GF(2^128)` check
+  `x^128 + x^7 + x^2 + x + 1`), domain-separated Keccak-256 (`keccakFC` tags
+  `0x4b570002w`..`0x4b570005w`) for `HaAND`/`LaAND`/commit/TCCR garbling, and
+  ChaCha20 (`sdExpand` tags `0x57524b01w`..`0x57524b07w`) for PRF and seed
+  expansion.
 - OI-16 CLOSED at S13 (Q-S13-3 (a), `docs/TFHE-CIRCUIT.md`). Pinned CGGI
   128-bit parameters `V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128`
   over `Z/2^64` (`LWE_N = 918`, `GLWE_K = 1`, `POLY_N = 2048`, `Q = 2^64`,
@@ -1021,11 +1042,14 @@ Design notes from S7:
 - OI-30 CLOSED at S8a (Q-S8-5 (a)). Each message is `hash (hsMsg t x
   y)`, and `hsMsg t x y` is poseidon2(t, poseidon2(x, y)) on Fr. `szPair`
   and `szTri` are out (Q-S6-8 (a)).
-- OI-31 `Sealed` is the clear denotation of the FHE ciphertext and the MPC
-  shares until S14b (Q-S6-3 (a), Q-S14-5 (a); S13 adds the T3 TFHE compare
-  circuit and threshold decryption share checks in `docs/TFHE-CIRCUIT.md`,
-  and S14 adds the T4 Bristol Fashion circuits in `docs/BRISTOL-CIRCUIT.md`,
-  while S14b adds the in-module WRK party program and share types).
+- OI-31 CLOSED at S14b (Q-S6-3 (a), Q-S14-5 (a), Q-S14b-5 (a)). `Sealed` stays
+  untouched as the clear denotation for T1 replay (`release`, `REFUSE_PEEK`,
+  `test/gaveld/*`, `test/demo/*`); S13 adds the T3 TFHE compare circuit and
+  threshold decryption share checks (`docs/TFHE-CIRCUIT.md`), S14 adds the T4
+  Bristol Fashion circuits (`docs/BRISTOL-CIRCUIT.md`), and S14b adds the
+  in-module WRK party program (`domain/wrk.lang`, `docs/WRK-PROTOCOL.md`) and
+  concrete WRK share types (`Block128`, `PeerBlocks`, `PeerBits`, `ABit`,
+  `ATriple`, `GarbledRow`, `GarbledGate`, `WrkWire`) in `domain/domain.lang`.
 - OI-32 The root certificate of a slot is not yet an argument of `admit`
   (design/DESIGN.md line 33).
 - OI-33 `slash` has a new `Root` argument (Q-S6-4 (a)). OI-7 stays open for
@@ -1061,8 +1085,10 @@ Design notes from S7:
 - OI-40 `sdExpand` gives Words only (Q-S8c-2). There is no sampler of a
   field element or of a bounded number from the stream. A slice that
   needs one must add it.
-- OI-41 No host entry gives the OS seed to the guest. A `Seed` is a closed
-  test value until S14b and S14c (M3).
+- OI-41 `domain/wrk.lang` (S14b, Q-S14b-4 (a)) accepts an explicit 8-`Word`
+  (32 B) `Seed` slot input with zero Wasm imports, and `build/wrktool` supplies
+  deterministic test seeds by default (overridable via `--seed HEX`). No host
+  entry gives an OS `getentropy(32)` seed until S14c `gaveld` member mode (M3).
 - OI-42 `outcomeAtt` needs a signature of each of the n members (Q-S8c-4).
   design/DESIGN.md line 38 says "t attestations", and that text is not
   changed. Thus one absent member stops the attestation of an MPC
@@ -1100,9 +1126,17 @@ Design notes from S7:
   (`0.633 s` CPU, `574.0 MiB` RSS, `1271` gates), but `n = 512` and
   `n = 1024` exit 1 with `langc: OOM: com: the arena limit is reached`
   (`641.7 MiB` and `698.1 MiB` RSS). Which allocation fills the arena is
-  not measured, and `n = 256` is the largest size measured to pass. A
-  later slice measures the arena use of the committee check, then raises
-  the limit or reduces the use (`docs/BRISTOL-CIRCUIT.md`).
+  not measured, and `n = 256` is the largest size measured to pass. In S14b u3
+  after appending the WRK prelude to `domain/domain.lang`, `langc --kit check`
+  on `domain/wrk.lang` took `0.22 s` / `188.0 MiB` RSS, `build` on
+  `domain/wrk.lang` took `0.45 s` / `262.9 MiB`, `build` on `domain/t1.lang`
+  took `1.36 s` / `658.6 MiB` (`7,569,350 B` unchanged), and the `n = 256`
+  tally check (with members renamed `mem1..mem256` because `m31` is now a
+  `Word32` field under rule R4) passed in `0.55 s` real / `0.47 s` CPU /
+  `457.7 MiB` max RSS (`1271` gates, `27079 B`, cause of lower RSS vs S14 not
+  measured). A later slice measures the arena use of the committee check, then
+  raises the limit or reduces the use (`docs/BRISTOL-CIRCUIT.md`,
+  `docs/WRK-PROTOCOL.md`).
 
 ## 14. Questions for the USER (S0)
 
