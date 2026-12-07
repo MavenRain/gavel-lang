@@ -1,0 +1,3 @@
+-- fmt --check refuses this file at line 3 (S15, Q-S15-2 (a)).
+def one : Nat := 1
+def two :  Nat := 2

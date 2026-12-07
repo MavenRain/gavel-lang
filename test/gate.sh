@@ -1048,6 +1048,102 @@ case "$status:$(test -s "$tmp/member.err" && echo nonempty || echo empty):$(cat 
     ;;
 esac
 echo "$member_line"
+# S15 (A1, Q-S15-1..5 (a)): canonical forms and `langc fmt`. For each file F
+# in domain, examples, examples/seed and test/crypto, fmt(F) is canonical:
+# fmt(fmt(F)) equals fmt(F) and `fmt A --check` exits 0 with no output.
+# S15 does not rewrite F. For each test/fmt/X.canon, fmt(X.lang) equals
+# X.canon and `fmt --check X.canon` exits 0. `fmt --check test/fmt/check.lang`
+# refuses line 3; bad usage exits 2 with USAGE; a deep grouped Pi whose
+# canonical text exceeds PARSE_DEPTH exits 1 with empty stdout (Q-S15-6 (a1)).
+# For the fixed 10-file non-empty IR set (Q-S15-5 (a)), `langc [kit] ir` of
+# F and of fmt(F) are byte-equal.
+fmt_rows=0
+for f in domain/*.lang examples/*.lang examples/seed/*.lang test/crypto/*.lang; do
+  status=0
+  build/langc fmt "$f" >"$tmp/fmt-a.lang" 2>"$tmp/fmt.err" || status=$?
+  build/langc fmt "$tmp/fmt-a.lang" >"$tmp/fmt-b.lang" 2>>"$tmp/fmt.err" || status=$((status + 10))
+  build/langc fmt "$tmp/fmt-a.lang" --check >"$tmp/fmt.out" 2>>"$tmp/fmt.err" || status=$((status + 100))
+  if [ "$status" -eq 0 ] && cmp -s "$tmp/fmt-a.lang" "$tmp/fmt-b.lang" && [ ! -s "$tmp/fmt.out" ] && [ ! -s "$tmp/fmt.err" ]; then
+    fmt_rows=$((fmt_rows + 1))
+  else
+    echo "FAIL fmt $f: exit $status: $(head -n 1 "$tmp/fmt.err")"
+    fail=$((fail + 1))
+  fi
+done
+echo "fmt idempotent: $fmt_rows checked"
+fmt_texts=0
+for c in test/fmt/*.canon; do
+  f=${c%.canon}.lang
+  status=0
+  build/langc fmt "$f" >"$tmp/fmt-a.lang" 2>"$tmp/fmt.err" || status=$?
+  build/langc fmt --check "$c" >"$tmp/fmt.out" 2>>"$tmp/fmt.err" || status=$((status + 10))
+  if [ "$status" -eq 0 ] && cmp -s "$tmp/fmt-a.lang" "$c" && [ ! -s "$tmp/fmt.out" ] && [ ! -s "$tmp/fmt.err" ]; then
+    fmt_texts=$((fmt_texts + 1))
+  else
+    echo "FAIL fmt $f: exit $status, want the text of $c: $(head -n 1 "$tmp/fmt.err")"
+    fail=$((fail + 1))
+  fi
+done
+echo "fmt texts: $fmt_texts checked"
+status=0
+build/langc fmt --check test/fmt/check.lang >"$tmp/fmt.out" 2>"$tmp/fmt.err" || status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$tmp/fmt.out" ] && [ "$(cat "$tmp/fmt.err")" = "test/fmt/check.lang:3: not canonical" ]; then
+  echo "fmt not canonical: 1 checked"
+else
+  echo "FAIL fmt --check test/fmt/check.lang: exit $status: $(head -n 1 "$tmp/fmt.err")"
+  fail=$((fail + 1))
+fi
+status=0
+build/langc fmt test/fmt/check.lang --bad >"$tmp/fmt.out" 2>"$tmp/fmt.err" || status=$?
+status2=0
+build/langc fmt --check >"$tmp/fmt2.out" 2>"$tmp/fmt2.err" || status2=$?
+if [ "$status" -eq 2 ] && [ ! -s "$tmp/fmt.out" ] && rg -q '^langc: USAGE:' "$tmp/fmt.err" \
+  && [ "$status2" -eq 2 ] && [ ! -s "$tmp/fmt2.out" ] && rg -q '^langc: USAGE:' "$tmp/fmt2.err"; then
+  echo "fmt usage: 1 checked"
+else
+  echo "FAIL fmt usage: exit $status/$status2: $(head -n 1 "$tmp/fmt.err") $(head -n 1 "$tmp/fmt2.err")"
+  fail=$((fail + 1))
+fi
+awk 'BEGIN { printf "def deep : Type 0 := ("; for (i = 0; i < 1001; i++) printf "x%d ", i; printf ": Nat) -> Nat\n" }' >"$tmp/fmt-deep.lang"
+status=0
+build/langc fmt "$tmp/fmt-deep.lang" >"$tmp/fmt.out" 2>"$tmp/fmt.err" || status=$?
+if [ "$status" -ne 1 ] || [ -s "$tmp/fmt.out" ] || ! rg -q '^langc: PARSE_DEPTH:' "$tmp/fmt.err"; then
+  echo "FAIL fmt validate refuse: exit $status: $(head -n 1 "$tmp/fmt.err")"
+  fail=$((fail + 1))
+fi
+fmt_ir=0
+for f in \
+  domain/wrk.lang \
+  examples/committee-bound-edge.lang \
+  examples/crypto.lang \
+  examples/entries.lang \
+  examples/functions.lang \
+  examples/oppos.lang \
+  examples/sealed-bound-edge.lang \
+  examples/sigma.lang \
+  examples/state-no-history.lang \
+  test/crypto/chacha.lang; do
+  case "$f" in
+    domain/* | test/crypto/*) fkit="--kit" ;;
+    examples/*) fkit=$(kit examples/kit.txt "${f#examples/}") ;;
+    *) fkit="" ;;
+  esac
+  status=0
+  build/langc fmt "$f" >"$tmp/fmt-a.lang" 2>"$tmp/fmt.err" || status=$?
+  build/langc $fkit ir "$f" >"$tmp/fmt-ir1.txt" 2>>"$tmp/fmt.err" || status=$((status + 10))
+  build/langc $fkit ir "$tmp/fmt-a.lang" >"$tmp/fmt-ir2.txt" 2>>"$tmp/fmt.err" || status=$((status + 100))
+  if [ "$status" -eq 0 ] && [ -s "$tmp/fmt-ir1.txt" ] && cmp -s "$tmp/fmt-ir1.txt" "$tmp/fmt-ir2.txt" && [ ! -s "$tmp/fmt.err" ]; then
+    fmt_ir=$((fmt_ir + 1))
+  else
+    echo "FAIL fmt same ir $f: exit $status: $(head -n 1 "$tmp/fmt.err")"
+    fail=$((fail + 1))
+  fi
+done
+if [ "$fmt_ir" -eq 0 ]; then
+  echo "FAIL fmt same ir: 0 checked"
+  fail=$((fail + 1))
+fi
+echo "fmt same ir: $fmt_ir checked"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

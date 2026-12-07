@@ -262,7 +262,45 @@ pending). The next slice is S9: the Wasm module with the prelude.
   symmetric `wrk_coin_permute`, `M18` `call_open_verify` bit under `late = 1`;
   1 `GAP`: `M04` `check_hello_hdr` magic check accepted per `Q-S14c-10 (a)`
   since `M01` kills `validate_frame_hdr` magic check).
-- The gate (S14c, 51 kept lines, `W/s14c/gate-s14c-u4-want.txt` `72a9be77`,
+- S15: A1 canonical forms and `langc [--kit] fmt [--check] PROG`
+  (`docs/host/README.md`, `Q-S15-1..5 (a)`, `Q-S15-6 (a1)`, keeping `OI-39`,
+  `OI-47`, `OI-48` OPEN and section 6 counts `10/13/2/6 = 31` unchanged):
+  ported `src/front/fmt.{h,c}`, comment side table in `src/front/lexer.{h,c}`
+  (without `REFUSE_CKKS`), `Decl.end_line`/`end_col` in `src/front/ast.h` and
+  `src/front/parser.c`, `CMD_FMT` / `run_fmt` / `first_diff_line` / `&& diag.set`
+  in `src/main.c`, and `src/front/fmt.c` in `Makefile` (`FRONT`) from
+  `pontoon-lang` `f9aeaf0`. `fmt` lexes and parses only (no domain load, no
+  type check), accepts `--kit` with no effect and both `fmt [--check] PROG`
+  and `fmt PROG --check`, prints one canonical form (`Sigma (x : A) B`, split
+  binder groups, merged `fun`, minimal parentheses, decimal `Nat`, `0x` + 8
+  lowercase hex digits + `w` for `Word`, 100-byte break width, one blank line
+  between declaration blocks and none before `and`, all `--` comments kept,
+  `fmt_validate` `FMT_SIZE` + reparse check), and rewrites no repo `.lang`
+  file. `test/fronttool.c` adds position-free AST dump checks (`fmt_dump`,
+  `dump_differs`, 5 `fmt_limit` rows, `fmt_dumps` over all 48 files of F);
+  `test/fmt/` adds 11 files (`check.lang`,
+  `{and,comment,forms,width,word}.{lang,canon}`); `test/gate.sh` adds 5 kept
+  lines (`fmt idempotent: 48 checked`, `fmt texts: 5 checked`, `fmt not
+  canonical: 1 checked`, `fmt usage: 1 checked`, `fmt same ir: 10 checked` on
+  the fixed 10-file non-empty IR list per `Q-S15-5 (a)`) plus a generated
+  1001-binder grouped Pi `PARSE_DEPTH` validate refusal check (`Q-S15-6 (a1)`).
+  Solo S15 block on R: `3.760 s` CPU, `4.038 s` wall (`< 5 s` CPU target),
+  `solo failures: 0`. `8f47bb4` baseline gate (`Q-S15-4 (a)`): `EXIT 0`,
+  `guard none`, `0 B` mkerr, 51 kept lines identical to
+  `W/s14c/gate-s14c-u4-want.txt` (`72a9be77`), `1101.8 s` children CPU
+  (`872.0 u + 229.7 s`, within `1320 s`), `1182.7 s` wall, `1370080 KiB` peak
+  tree RSS. Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS
+  guard): `EXIT 0`, `guard none`, `0 B` mkerr, 56 kept lines
+  (`W/s15/gate-s15-u4-want.txt` `31e64ea5`, diff vs baseline adds only the 5
+  S15 lines), 0 failures, 0 warnings (`make check-clang` rc 0), `1144.9 s`
+  children CPU (`898.8 u + 246.1 s`, within `1320 s` budget), `1216.4 s` wall,
+  `1282096 KiB` (`1.22 GiB`) peak tree RSS, `build/langc` `aa8faeaf`,
+  `build/fronttool` `ba190951`, `build/pathtool` `37bdfa78`. Copy-tree mutants
+  (u5, `W/s15/u5/u5-results.tsv` `c3462178`, `W/s15/u5-REPORT.md` `d89de94e`,
+  17 single-site mutants across `fmt.c`, `main.c`, `fronttool.c` after
+  `Q-S15-6 (a1)`, 459 ps samples, 0 guard events): `17/17` KILLED, `0` LIVE,
+  2 controls (`m00`, `m99`) PASS.
+- The gate (S15, 56 kept lines, `W/s15/gate-s15-u4-want.txt` `31e64ea5`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
@@ -279,15 +317,16 @@ pending). The next slice is S9: the Wasm module with the prelude.
   bristol refusals, 1 bristol io row, 16 bristol sim circuits (11042
   vectors, 0 mismatches), 1 wrk module (0 traps), 36 wrk kat rows with 0
   mismatches, 9 honest and 22 tamper wrk suite cases with 0 mismatches,
-  6 honest and 17 fault gaveld member cases with 0 mismatches, 47
-  differential and 7
+  6 honest and 17 fault gaveld member cases with 0 mismatches, 48 fmt
+  idempotent checks, 5 fmt golden texts, 1 fmt not-canonical check, 1 fmt
+  usage check, 10 fmt same-ir checks, 47 differential and 7
   golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
   `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S15 to S22: A1 to A7 and the close.
+1. S16 to S22: A2 to A7 and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -306,7 +345,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    adds T4 part 2, `domain/wrk.lang`, `build/wrktool` and
    `docs/WRK-PROTOCOL.md` (closing `OI-15` and `OI-31`). S14c adds
    `gaveld` member mode (`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`,
-   `build/membertool`, closing `OI-18` and `OI-41`). S15 comes next.
+   `build/membertool`, closing `OI-18` and `OI-41`). S15 adds A1 canonical
+   forms and `langc fmt` (`src/front/fmt.{h,c}`, `test/fmt/`, 5 gate lines,
+   `Q-S15-1..6`). S16 comes next.
 
 ## Known limits
 
@@ -414,7 +455,21 @@ pending). The next slice is S9: the Wasm module with the prelude.
   tree RSS, within 1320 s budget, all 7 checked binaries byte-identical to u3;
   standalone `build/membertool` took 24.23 s real / 29.15 s user + 1.62 s sys
   in u3 under host load 21.94, and `make check-member-full` took 522.26 s
-  real / 1045.37 s user + 36.22 s sys under load 25.61 -> 16.40).
+  real / 1045.37 s user + 36.22 s sys under load 25.61 -> 16.40). At S15,
+  the `8f47bb4` baseline gate (`W/s15/gate-s15-base-want.txt` `72a9be77`, 51
+  kept lines) took 1101.8 s children CPU (872.0 s user + 229.7 s sys,
+  1182.7 s wall, 1370080 KiB peak tree RSS, within 1320 s budget); the S15
+  u4 full gate (`W/s15/gate-s15-u4-want.txt` `31e64ea5`, 56 kept lines) took
+  1144.9 s children CPU (898.8 s user + 246.1 s sys, 1216.4 s wall,
+  1282096 KiB peak tree RSS, within 1320 s budget); the S15 gate block alone
+  took 3.760 s CPU (4.038 s wall) on R (`< 5 s` CPU target, using the fixed
+  10-file non-empty IR list per `Q-S15-5 (a)`).
+- `langc fmt` (S15, `Q-S15-1..2 (a)`) lexes and parses only: it does not
+  load `domain/domain.lang` or run the checker, so a program that parses but
+  fails type checking still has a canonical text. `fmt_validate` enforces
+  `SOURCE_MAX_BYTES` (`FMT_SIZE`, exit 1) and reparses the formatted text
+  (e.g. `PARSE_DEPTH`, exit 1, when canonical binder-group splitting exceeds
+  parser depth). Repo `.lang` files are not rewritten (`Q-S15-1 (a)`).
 - In S14 u3 tally scaling under `langc --kit bristol` (`t = 1, f = 0,
   ta = n / 2 + 1`, distinct `fe` keys), `n = 256` succeeded in 0.633 s CPU
   (574.0 MiB RSS, 1271 gates), while `n = 512` and `n = 1024` exited 1

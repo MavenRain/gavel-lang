@@ -4,6 +4,53 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S15
+
+- S15 adds A1 canonical forms and `langc [--kit] fmt [--check] PROG`
+  (`docs/host/README.md`, `Q-S15-1..5 (a)`, `Q-S15-6 (a1)`), ported from
+  `pontoon-lang` `f9aeaf0` without `REFUSE_CKKS`:
+  - `src/front/fmt.{h,c}` (minimal parentheses, split binder groups, merged
+    `fun`, `Sigma (x : A) B`, decimal `Nat`, `0x` + 8 lowercase hex digits +
+    `w` for `Word`, 100-byte break width, one blank line between declaration
+    blocks and none before `and`, all `--` comments preserved, `fmt_validate`
+    `FMT_SIZE` + reparse check); comment side table in
+    `src/front/lexer.{h,c}`; `Decl.end_line`/`end_col` in `src/front/ast.h`
+    and `src/front/parser.c`; `CMD_FMT`, `run_fmt`, `first_diff_line`, usage
+    line, and `&& diag.set` in `src/main.c` (`fmt [--check] PROG` and
+    `fmt PROG --check`, stdout only, exit `0`/`1`/`2`, `--kit` accepted with
+    no effect, no `-`/`-w`/`-o`, no repo `.lang` file rewritten);
+    `src/front/fmt.c` in `Makefile` (`FRONT`).
+  - `test/fronttool.c` adds position-free AST dump checks (`fmt_dump`,
+    `dump_differs`, 5 `fmt_limit` rows, `fmt_dumps` over all 48 files of F);
+    `test/fmt/` adds 11 files (`check.lang`,
+    `{and,comment,forms,width,word}.{lang,canon}`); `test/gate.sh` adds 5
+    kept lines (`fmt idempotent: 48 checked`, `fmt texts: 5 checked`,
+    `fmt not canonical: 1 checked`, `fmt usage: 1 checked`, `fmt same ir: 10
+    checked` on the fixed 10-file non-empty IR list per `Q-S15-5 (a)`) plus
+    a generated 1001-binder grouped Pi `PARSE_DEPTH` validate refusal check
+    (`Q-S15-6 (a1)`). Solo S15 block on R: `3.760 s` CPU, `4.038 s` wall
+    (`< 5 s` CPU target), `solo failures: 0`.
+- Gate and mutation validation:
+  - `8f47bb4` baseline gate (`Q-S15-4 (a)`): `EXIT 0`, `guard none`, `0 B`
+    mkerr, 51 kept lines identical to `W/s14c/gate-s14c-u4-want.txt`
+    (`72a9be77`), `1101.8 s` children CPU (`872.0 u + 229.7 s`, within
+    `1320 s` budget), `1182.7 s` wall, `1370080 KiB` peak tree RSS.
+  - Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard):
+    `EXIT 0`, `guard none`, `0 B` mkerr, 56 kept lines
+    (`W/s15/gate-s15-u4-want.txt` `31e64ea5`, diff vs baseline adds only the
+    5 S15 lines), 0 failures, 0 warnings (`make check-clang` rc 0),
+    `1144.9 s` children CPU (`898.8 u + 246.1 s`, within `1320 s` budget),
+    `1216.4 s` wall, `1282096 KiB` (`1.22 GiB`) peak tree RSS, `build/langc`
+    `aa8faeaf`, `build/fronttool` `ba190951`, `build/pathtool` `37bdfa78`.
+  - S15 u5 copy-tree mutants (`W/s15/u5/u5-results.tsv` `c3462178`,
+    `W/s15/u5-REPORT.md` `d89de94e`, 17 single-site mutants across `fmt.c`,
+    `main.c`, `fronttool.c` after `Q-S15-6 (a1)`, 459 ps samples, 0 guard
+    events): `17/17` KILLED, `0` LIVE, 2 controls (`m00`, `m99`) PASS.
+- Open items: `OI-39`, `OI-47`, `OI-48` kept OPEN; PLAN section 6 counts
+  unchanged at `10/13/2/6 = 31`.
+- Next is S16: A2 `langc check --json`. `docs/PLAN.md` section 12 has rows
+  S9b to S15. The rest of the state is as at S14c, below.
+
 ## State at S14c
 
 - S14c adds `gaveld` member mode (`docs/WRK-PROTOCOL.md`, `docs/host/README.md`,
@@ -428,7 +475,7 @@ authority with no auction.
 Four C programs (`langc` built by TinyCC; `gaveld` built by `$(CC) -O2`,
 `docs/PLAN.md` section 8.3, Q-S10-9 (a)):
 
-- `langc`: the compiler.
+- `langc`: the compiler (including `langc fmt`, S15).
 - `langc mcp`: the authoring MCP server over stdio (planned, S17).
 - `langc serve`: the same tools over HTTP behind x402 (planned, S18).
 - `gaveld`: the T1/T4 host that runs a compiled module (replay mode built at

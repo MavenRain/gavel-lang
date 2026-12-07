@@ -9,10 +9,10 @@ TinyCC builds it.
 
 These files make the language and its Wasm target:
 
-- the front end: `src/front/` (including `report.c`, `report.h`,
-  `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`, `bristol.c`, `bristol.h`),
-  `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h` and
-  `src/main.c`
+- the front end: `src/front/` (including `fmt.c`, `fmt.h`, `report.c`,
+  `report.h`, `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`, `bristol.c`,
+  `bristol.h`), `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h`
+  and `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` (`domain/domain.lang`,
   `domain/t1.lang`, `domain/wrk.lang`) and `gen/`
@@ -24,7 +24,7 @@ These files make the language and its Wasm target:
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
   `test/report/`, `test/noir/`, `test/tfhe/`, `test/bristol/`,
-  `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
+  `test/fmt/`, `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
   `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c`,
   `test/jsontool.c`, `test/tfhetool.c`, `test/bristoltool.c`,
   `test/wrktool.c` and `test/cryptotool.c`
@@ -106,6 +106,7 @@ build/langc report PROG
 build/langc noir PROG
 build/langc tfhe PROG [--bids M] [--bits W]
 build/langc bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]
+build/langc fmt [--check] PROG
 ```
 
 - `check` prints `ok`, or refuses the program.
@@ -132,10 +133,40 @@ build/langc bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bi
   winner-and-price or amendment tally (`docs/BRISTOL-CIRCUIT.md`),
   refusing invalid `Params`, reserves, committee bounds, or oversized
   circuits with `REFUSE_BRISTOL`.
+- `fmt` prints the canonical text of `PROG` on stdout (see "Canonical
+  text"). It does not modify `PROG`.
 
-The exit status is 0 for success, 1 for a refused program (or a failed
-write on `report`, `noir`, `tfhe` or `bristol`) and 2 for a usage or IO error. A diagnostic on stderr
-has the form `langc: CODE: DEF: message`.
+The exit status is 0 for success, 1 for a refused program, a non-canonical
+`fmt --check` input, or a failed write on `report`, `noir`, `tfhe` or
+`bristol`, and 2 for a usage, input IO, OOM, or `fmt` write error. A
+diagnostic on stderr has the form `langc: CODE: DEF: message` (except
+`fmt --check`, which prints `PROG:LINE: not canonical`).
+
+### Canonical text
+
+`langc [--kit] fmt [--check] PROG` (also `fmt PROG --check`, S15,
+Q-S15-1..2 (a)) lexes and parses `PROG`, then prints its canonical text on
+stdout. It does not load `domain/domain.lang` and does not type-check the
+program (`--kit` is accepted with no effect). There is no `-`, `-w` or `-o`
+flag.
+
+- Canonical spelling: minimal parentheses by precedence; one name per binder
+  group; adjacent lambdas merged into one `fun`; `Sigma (x : A) B`; decimal
+  `Nat` with no leading zero; `Word` as `0x` + 8 lowercase hex digits + `w`
+  (e.g. `31w` becomes `0x0000001fw`); flat declarations up to 100 bytes,
+  else broken after `:=` with 2-space indent (`def`) or `  | ` constructor
+  lines (`family`/`cofamily`); one blank line between declaration blocks and
+  none before `and`; all `--` comments preserved (comments at or before a
+  declaration's end line print above it; trailing comments follow after a
+  blank line).
+- `langc fmt --check PROG` prints nothing on stdout or stderr and exits 0
+  when `PROG` is canonical; otherwise it prints `PROG:LINE: not canonical`
+  on stderr at the first differing line and exits 1.
+- A program that does not lex or parse exits 1 with its diagnostic and empty
+  stdout. `fmt_validate` checks `SOURCE_MAX_BYTES` (`FMT_SIZE`, exit 1) and
+  reparses the output before printing (e.g. `PARSE_DEPTH`, exit 1).
+- The parser keeps all existing spellings and no repo `.lang` file is
+  rewritten (`Q-S15-1 (a)`).
 
 ## Entries
 
@@ -518,6 +549,11 @@ line. `docs/STATUS.md` (Implemented) gives all counts of today:
 | `wrk kat: 36 checked, 0 mismatches` | 31 checks from `build/wrktool kat` plus 5 differential `langc --kit eval` vs `build/enginetool` rows (including pinned `wrkOpenVerify` ok and bad-MAC rows) |
 | `wrk suite: 9 honest, 22 tamper, 0 mismatches` | `build/wrktool suite` runs 9 honest multi-party auction/tally cases and 22 tamper/error checks across all 5 WRK stages, plus 2 malformed Bristol circuit refusals (header and 2-output gate row) |
 | `gaveld member: 6 honest, 17 fault, 0 mismatches` | `build/membertool` runs 6 honest TCP loopback cases (`n = 2, 3, 4`), 14 live-relay OI-18 fault cases (5 live `getentropy(32)` Base OT slot-0 + 9 frame/barrier/MAC/commit), and 3 CLI/fixture refusals against `build/gaveld member` |
+| `fmt idempotent: 48 checked` | for each of the 48 files in `domain/*.lang`, `examples/*.lang`, `examples/seed/*.lang` and `test/crypto/*.lang`, `langc fmt` is idempotent and `langc fmt A --check` exits 0 with empty stdout and stderr |
+| `fmt texts: 5 checked` | for each `test/fmt/{and,comment,forms,width,word}.canon`, `langc fmt X.lang` equals `X.canon` byte for byte and `langc fmt --check X.canon` exits 0 |
+| `fmt not canonical: 1 checked` | `langc fmt --check test/fmt/check.lang` exits 1 with empty stdout and `test/fmt/check.lang:3: not canonical` on stderr |
+| `fmt usage: 1 checked` | bad `fmt` CLI arguments (`fmt check.lang --bad` and `fmt --check`) exit 2 with `USAGE`; a generated 1001-binder grouped Pi whose canonical split exceeds parser depth exits 1 with `PARSE_DEPTH` and empty stdout (`Q-S15-6 (a1)`) |
+| `fmt same ir: 10 checked` | for the fixed 10-file non-empty IR list (`Q-S15-5 (a)`), `langc [kit] ir` of `F` and of `fmt(F)` are byte-equal |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

@@ -1,0 +1,13 @@
+-- Canonical forms (S15, Q-S15-1 (a)): groups, Sigma, Word, parens, wrapping.
+def groupPi : (x : Nat) -> (y : Nat) -> Nat := fun (x : Nat) (y : Nat) => natAdd x y
+
+def mergeFun : Nat -> Nat -> Nat := fun (x : Nat) (y : Nat) => natAdd x (natAdd y 7)
+
+def sigmaStar : Type 0 := Sigma (x : Nat) (Path Nat x x)
+
+def wordForm : Word := 0x0000001fw
+
+def keptArrow : Nat -> (_ : Nat) -> Nat := fun x (y : Nat) => x
+
+def longWrap : (alpha : Nat) -> (beta : Nat) -> (gamma : Nat) -> Nat :=
+  fun alpha beta gamma => natAdd alpha (natAdd beta gamma)

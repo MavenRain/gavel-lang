@@ -1,0 +1,4 @@
+-- Line width boundary 100 vs 101 bytes (S15, Q-S15-6 (a1)).
+def at100 : (left : Nat) -> (beta : Nat) -> Nat :=
+  fun (left : Nat) (beta : Nat) => natAdd left beta
+def brk101 : (left : Nat) -> (beta : Nat) -> Nat := fun (left : Nat) (beta : Nat) => natAdd left beta

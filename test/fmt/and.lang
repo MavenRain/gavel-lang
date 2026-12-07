@@ -1,0 +1,5 @@
+-- Mutual family block (S15, Q-S15-6 (a1)): no blank line before `and`.
+family Even := ez | es (n : Odd)
+
+and Odd := os (n : Even)
+def afterAnd : Nat := 0

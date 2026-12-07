@@ -1,0 +1,4 @@
+-- A Word literal has one canonical text (S15): 0x, 8 hex digits and w.
+def wordLit : Word := 0x0000001fw
+
+def wordMax : Word := 0xffffffffw

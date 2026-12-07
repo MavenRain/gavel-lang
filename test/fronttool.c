@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "front/check.h"
+#include "front/fmt.h"
+#include "front/front.h"
 #include "front/lexer.h"
 #include "front/parser.h"
 
@@ -333,11 +335,239 @@ static int sealed_bounds(void) {
   return ok;
 }
 
+static void dump_term(FILE *out, const char *role, const Term *t, int depth) {
+  if (t == NULL) return;
+  fprintf(out, "%*s%s %d", depth * 2, "", role, (int)t->kind);
+  if (t->name != NULL) fprintf(out, " %s", t->name);
+  if (t->kind == TERM_NAT || t->kind == TERM_WORD || t->kind == TERM_UNIV) fprintf(out, " %llu", (unsigned long long)t->nat);
+  fputc('\n', out);
+  dump_term(out, "left", t->left, depth + 1);
+  dump_term(out, "right", t->right, depth + 1);
+}
+
+static void dump_fields(FILE *out, const char *role, const Field *fields, size_t count, int depth) {
+  size_t i;
+  for (i = 0; i < count; i++) {
+    fprintf(out, "%*s%s %s%s\n", depth * 2, "", role, fields[i].name == NULL ? "_" : fields[i].name,
+            fields[i].history ? " history" : "");
+    dump_term(out, "type", fields[i].type, depth + 1);
+  }
+}
+
+/* dump_decls writes each decl of DECLS to PATH: its kind, name, flags and
+   block, then its params, index, type, body and ctors. */
+static int dump_decls(const char *path, const DeclList *decls) {
+  static const char *const KINDS[] = {"def", "axiom", "family", "cofamily"};
+  FILE *out = fopen(path, "wb");
+  size_t i, j;
+  if (out == NULL) return 0;
+  for (i = 0; i < decls->count; i++) {
+    const Decl *d = &decls->items[i];
+    fprintf(out, "%s %s%s%s%s%s block %zu %zu\n", KINDS[d->kind], d->name, d->is_rec ? " rec" : "",
+            d->is_state ? " state" : "", d->is_sealed ? " sealed" : "", d->is_law ? " law" : "",
+            d->block_first, d->block_count);
+    dump_fields(out, "param", d->params, d->param_count, 1);
+    dump_term(out, "index", d->index, 1);
+    dump_term(out, "type", d->type, 1);
+    dump_term(out, "body", d->body, 1);
+    for (j = 0; j < d->ctor_count; j++) {
+      fprintf(out, "  ctor %s\n", d->ctors[j].name);
+      dump_fields(out, "field", d->ctors[j].fields, d->ctors[j].field_count, 2);
+      dump_term(out, "result", d->ctors[j].result, 2);
+      dump_term(out, "boundary", d->ctors[j].boundary, 2);
+    }
+  }
+  return fclose(out) == 0;
+}
+
+/* same_files: the bytes of the files A and B are the same. */
+static int same_files(const char *a, const char *b) {
+  FILE *fa = fopen(a, "rb");
+  FILE *fb = fopen(b, "rb");
+  int ca = 0;
+  int same = fa != NULL && fb != NULL;
+  while (same && ca != EOF) {
+    ca = fgetc(fa);
+    same = ca == fgetc(fb);
+  }
+  if (fa != NULL) fclose(fa);
+  if (fb != NULL) fclose(fb);
+  return same;
+}
+
+/* fmt_dump (S15, Q-S15-3 (a)): FILE parses as a program (as langc fmt does),
+   and the decl dump of FILE (build/fmt-dump-a.txt) and of its fmt text
+   (build/fmt-dump-b.txt) are the same. */
+static int fmt_dump(const char *file) {
+  static char text[1 << 20];
+  Arena arena;
+  Diag diag;
+  TokenList tokens = {0};
+  TokenList again = {0};
+  DeclList decls = {0};
+  DeclList canon = {0};
+  FmtText out;
+  FILE *in = fopen(file, "rb");
+  size_t len = in == NULL ? 0 : fread(text, 1, sizeof text, in);
+  if (in != NULL) fclose(in);
+  if (in == NULL || len == sizeof text) {
+    fprintf(stderr, "FAIL fmt_dump: cannot read %s\n", file);
+    return 0;
+  }
+  arena_init(&arena, (size_t)1 << 30);
+  diag_init(&diag);
+  fmt_text_init(&out, &arena);
+  int ok = lex_source(&arena, file, text, len, &tokens, &diag)
+    && parse_source(&arena, file, ORIGIN_PROGRAM, &tokens, &decls, &diag)
+    && fmt_program(&out, decls.items, decls.count, &tokens)
+    && lex_source(&arena, file, out.data, out.len, &again, &diag)
+    && parse_source(&arena, file, ORIGIN_PROGRAM, &again, &canon, &diag);
+  ok = ok && decls.count > 0 && decls.count == canon.count
+    && dump_decls("build/fmt-dump-a.txt", &decls) && dump_decls("build/fmt-dump-b.txt", &canon)
+    && same_files("build/fmt-dump-a.txt", "build/fmt-dump-b.txt");
+  if (!ok) fprintf(stderr, "FAIL fmt_dump %s: %s\n", file, diag.code == NULL ? "the dumps differ" : diag.code);
+  arena_release(&arena);
+  return ok;
+}
+
+/* dump_differs (S15): the control of fmt_dump. The programs A and B parse,
+   and their decl dumps are not the same. fmt_dump compares two dumps of
+   dump_term, thus it cannot see a child that dump_term does not write.
+   The row of main has two programs that are different only in one
+   argument (the right child of an application). */
+static int dump_differs(const char *a, const char *b) {
+  Arena arena;
+  Diag diag;
+  TokenList toks_a = {0};
+  TokenList toks_b = {0};
+  DeclList decls_a = {0};
+  DeclList decls_b = {0};
+  arena_init(&arena, (size_t)1 << 24);
+  diag_init(&diag);
+  int ok = lex_source(&arena, "dump-a", a, strlen(a), &toks_a, &diag)
+    && parse_source(&arena, "dump-a", ORIGIN_PROGRAM, &toks_a, &decls_a, &diag)
+    && lex_source(&arena, "dump-b", b, strlen(b), &toks_b, &diag)
+    && parse_source(&arena, "dump-b", ORIGIN_PROGRAM, &toks_b, &decls_b, &diag)
+    && decls_a.count > 0 && decls_b.count > 0
+    && dump_decls("build/fmt-dump-a.txt", &decls_a) && dump_decls("build/fmt-dump-b.txt", &decls_b)
+    && !same_files("build/fmt-dump-a.txt", "build/fmt-dump-b.txt");
+  if (!ok) fprintf(stderr, "FAIL dump_differs: %s\n", diag.code == NULL ? "the dumps are the same" : diag.code);
+  arena_release(&arena);
+  return ok;
+}
+
+/* The original text parses, but a canonical spelling can cross a compiler
+   limit. The command must refuse that text before it reaches stdout. */
+static int fmt_limit(const char *kind, size_t count, const char *want) {
+  static char source[SOURCE_MAX_BYTES + 1u];
+  size_t at = 0;
+  if (strcmp(kind, "size") == 0) {
+    const char *tail = "\ndef n:Nat:=0\n";
+    at = SOURCE_MAX_BYTES - strlen(tail);
+    memset(source, 'a', at);
+    source[0] = '-';
+    source[1] = '-';
+    memcpy(source + at, tail, strlen(tail) + 1u);
+  } else {
+    int sigma = strcmp(kind, "sigma") == 0;
+    int lambda = strcmp(kind, "lambda") == 0;
+    at += (size_t)snprintf(source + at, sizeof source - at, "def deep : Type 0 := %s", lambda ? "fun (" : sigma ? "" : "(");
+    for (size_t i = 0; i < count; i++)
+      at += (size_t)snprintf(source + at, sizeof source - at, sigma ? "Sigma (x%zu : Nat) " : "x%zu ", i);
+    snprintf(source + at, sizeof source - at, "%s", sigma ? "Nat\n" : lambda ? ": Nat) => x0\n" : ": Nat) -> Nat\n");
+  }
+  Arena arena;
+  Diag diag;
+  TokenList toks = {0};
+  DeclList decls = {0};
+  FmtText out;
+  arena_init(&arena, (size_t)1 << 29);
+  diag_init(&diag);
+  fmt_text_init(&out, &arena);
+  int ok = lex_source(&arena, "fmt-limit", source, strlen(source), &toks, &diag)
+    && parse_source(&arena, "fmt-limit", ORIGIN_PROGRAM, &toks, &decls, &diag)
+    && fmt_program(&out, decls.items, decls.count, &toks);
+  if (ok) {
+    int valid = fmt_validate(&out, "fmt-limit", &diag);
+    ok = want == NULL ? valid && !diag.set : !valid && diag.set && strcmp(diag.code, want) == 0;
+  }
+  if (!ok) fprintf(stderr, "FAIL fmt %s limit: want %s, got %s\n", kind,
+                   want == NULL ? "accepted" : want, diag.code == NULL ? "accepted" : diag.code);
+  arena_release(&arena);
+  return ok;
+}
+
+/* fmt_dumps (S15): fmt_dump of domain, examples, examples/seed and
+   test/crypto programs. A new file in those directories needs a line here. */
+static int fmt_dumps(void) {
+  static const char *const FILES[] = {
+    "domain/domain.lang",
+    "domain/t1.lang",
+    "domain/wrk.lang",
+    "examples/algebra.lang",
+    "examples/auction.lang",
+    "examples/bagorbit.lang",
+    "examples/bid-bound-edge.lang",
+    "examples/circle.lang",
+    "examples/cocell.lang",
+    "examples/committee-bound-edge.lang",
+    "examples/committee.lang",
+    "examples/crypto.lang",
+    "examples/elim.lang",
+    "examples/entries.lang",
+    "examples/equality.lang",
+    "examples/equiv.lang",
+    "examples/formers.lang",
+    "examples/freemon.lang",
+    "examples/functions.lang",
+    "examples/glue.lang",
+    "examples/hiit.lang",
+    "examples/history-bind.lang",
+    "examples/kan.lang",
+    "examples/laws.lang",
+    "examples/log.lang",
+    "examples/monad.lang",
+    "examples/oneuse.lang",
+    "examples/oppos.lang",
+    "examples/orbit.lang",
+    "examples/paths.lang",
+    "examples/qiit.lang",
+    "examples/quot.lang",
+    "examples/regimes.lang",
+    "examples/sealed-bound-edge.lang",
+    "examples/sealed.lang",
+    "examples/seed/inventory.lang",
+    "examples/sigma.lang",
+    "examples/signature.lang",
+    "examples/state-no-history.lang",
+    "examples/trunc.lang",
+    "examples/univ.lang",
+    "examples/universes.lang",
+    "test/crypto/att.lang",
+    "test/crypto/chacha.lang",
+    "test/crypto/crypto.lang",
+    "test/crypto/g16.lang",
+    "test/crypto/pair-spec.lang",
+    "test/crypto/share-check.lang",
+  };
+  size_t i;
+  int ok = 1;
+  for (i = 0; i < sizeof FILES / sizeof FILES[0]; i++) ok &= fmt_dump(FILES[i]);
+  return ok;
+}
+
 int main(void) {
   int ok = 1;
   ok &= amount_bounds();
   ok &= committee_bounds();
   ok &= sealed_bounds();
+  ok &= fmt_dumps();
+  ok &= dump_differs("def a : Nat := f x\n", "def a : Nat := f y\n");
+  ok &= fmt_limit("sigma", 400u, NULL);
+  ok &= fmt_limit("sigma", 510u, "PARSE_DEPTH");
+  ok &= fmt_limit("pi", 1001u, "PARSE_DEPTH");
+  ok &= fmt_limit("lambda", 1001u, "PARSE_DEPTH");
+  ok &= fmt_limit("size", 0u, "FMT_SIZE");
   ok &= checked_fixture("test/ir/lazy.lang");
   ok &= checked_fixture("test/ir/proof-trap.lang");
   /* Diagnostics can print binders while constructor slots are still unnamed. */
