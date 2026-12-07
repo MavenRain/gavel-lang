@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "front/check.h"
+#include "front/codes.h"
 #include "front/fmt.h"
 #include "front/front.h"
 #include "front/lexer.h"
@@ -37,6 +38,175 @@ static int checked_in(const char *domain_text, const char *text, Origin origin, 
   }
   arena_release(&arena);
   return passed;
+}
+
+static int is_ascii_printable(const char *s) {
+  size_t i;
+  if (s == NULL || s[0] == '\0')
+    return 0;
+  for (i = 0; s[i] != '\0'; i++) {
+    unsigned char b = (unsigned char)s[i];
+    if (b < 0x20u || b > 0x7eu)
+      return 0;
+  }
+  return 1;
+}
+
+static int check_codes_table(void) {
+  size_t n = code_count();
+  size_t i;
+  if (n != 71u || code_name(n) != NULL || code_fix("NOT_A_CODE") != NULL || code_fix("") != NULL) {
+    fprintf(stderr, "FAIL codes: count=%zu or unknown lookup failed\n", n);
+    return 0;
+  }
+  if (code_fix("REFUSE_FORMER") == NULL || code_fix("REFUSE_BRISTOL") == NULL ||
+      code_fix("REFUSE_SAFETY") == NULL || code_fix("REFUSE_CELL") == NULL) {
+    fprintf(stderr, "FAIL codes: required code missing\n");
+    return 0;
+  }
+  for (i = 0; i < n; i++) {
+    const char *name = code_name(i);
+    const char *fix = name != NULL ? code_fix(name) : NULL;
+    int ordered = i == 0u || (name != NULL && strcmp(code_name(i - 1u), name) < 0);
+    if (!ordered || !is_ascii_printable(name) || !is_ascii_printable(fix)) {
+      fprintf(stderr, "FAIL codes: bad row %zu (%s)\n", i, name == NULL ? "NULL" : name);
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int run_lex_case(const char *text, const char *want_code, int line, int col, int end_line, int end_col) {
+  Arena arena;
+  Diag diag;
+  TokenList tokens = {0};
+  int ok;
+  int passed;
+  arena_init(&arena, (size_t)1 << 20);
+  diag_init(&diag);
+  ok = lex_source(&arena, "test-lex", text, strlen(text), &tokens, &diag);
+  passed = !ok && diag.set && diag.code != NULL && strcmp(diag.code, want_code) == 0 &&
+           diag.span.line == line && diag.span.col == col &&
+           diag.span.end_line == end_line && diag.span.end_col == end_col &&
+           !diag.has_expected && !diag.has_found;
+  if (!passed) {
+    fprintf(stderr, "FAIL lex span: got ok=%d code=%s span=%d:%d..%d:%d\n",
+            ok, diag.code == NULL ? "NULL" : diag.code,
+            diag.span.line, diag.span.col, diag.span.end_line, diag.span.end_col);
+  }
+  arena_release(&arena);
+  return passed;
+}
+
+static int run_parse_expect_case(const char *text, const char *want_exp, const char *want_found,
+                                 int line, int col, int end_line, int end_col) {
+  Arena arena;
+  Diag diag;
+  TokenList tokens = {0};
+  DeclList decls = {0};
+  int ok;
+  int passed;
+  arena_init(&arena, (size_t)1 << 20);
+  diag_init(&diag);
+  ok = lex_source(&arena, "test-parse", text, strlen(text), &tokens, &diag) &&
+       parse_source(&arena, "test-parse", ORIGIN_PROGRAM, &tokens, &decls, &diag);
+  passed = !ok && diag.set && diag.code != NULL && strcmp(diag.code, "PARSE_EXPECT") == 0 &&
+           diag.has_expected && diag.has_found &&
+           strcmp(diag.expected, want_exp) == 0 && strcmp(diag.found, want_found) == 0 &&
+           diag.span.line == line && diag.span.col == col &&
+           diag.span.end_line == end_line && diag.span.end_col == end_col;
+  if (!passed) {
+    fprintf(stderr, "FAIL parse expect: got ok=%d code=%s exp=%s found=%s span=%d:%d..%d:%d\n",
+            ok, diag.code == NULL ? "NULL" : diag.code, diag.expected, diag.found,
+            diag.span.line, diag.span.col, diag.span.end_line, diag.span.end_col);
+  }
+  arena_release(&arena);
+  return passed;
+}
+
+static int progress_laws_ok(const CheckProgress *p, int expect_laws) {
+  if (!expect_laws) {
+    return p->laws_discharged == 0 && p->laws_assumed == 0 &&
+           p->laws_at_target == 0 && p->laws_external == 0 && p->laws_total == 0;
+  }
+  return p->laws_discharged == GAVEL_LAWS_DISCHARGED &&
+         p->laws_assumed == GAVEL_LAWS_ASSUMED &&
+         p->laws_at_target == GAVEL_LAWS_AT_TARGET &&
+         p->laws_external == GAVEL_LAWS_EXTERNAL &&
+         p->laws_total == GAVEL_LAWS_TOTAL;
+}
+
+static int run_check_case(const char *domain_text, const char *prog_text, CheckMode mode,
+                          const char *want_code, const char *want_exp, const char *want_found,
+                          Span want_span, uint32_t want_parsed, uint32_t want_typed, int want_laws) {
+  Arena arena;
+  Diag diag;
+  TokenList tokens = {0};
+  DeclList decls = {0};
+  Machine machine;
+  CheckProgress progress;
+  int ok;
+  int code_ok;
+  int exp_ok;
+  int span_ok;
+  int prog_ok;
+  int passed;
+  arena_init(&arena, (size_t)1 << 24);
+  diag_init(&diag);
+  ok = domain_text == NULL ||
+       (lex_source(&arena, "test-domain", domain_text, strlen(domain_text), &tokens, &diag) &&
+        parse_source(&arena, "test-domain", ORIGIN_DOMAIN, &tokens, &decls, &diag));
+  ok = ok && lex_source(&arena, "test-prog", prog_text, strlen(prog_text), &tokens, &diag) &&
+       parse_source(&arena, "test-prog", ORIGIN_PROGRAM, &tokens, &decls, &diag) &&
+       check_program_progress(&arena, &decls, &machine, &diag, mode, &progress);
+  code_ok = want_code == NULL ? ok : (!ok && diag.set && diag.code != NULL && strcmp(diag.code, want_code) == 0);
+  exp_ok = want_exp == NULL
+    ? (!diag.has_expected && !diag.has_found && diag.expected[0] == '\0' && diag.found[0] == '\0')
+    : (diag.has_expected && diag.has_found && strcmp(diag.expected, want_exp) == 0 && strcmp(diag.found, want_found) == 0);
+  span_ok = want_code == NULL ||
+            (diag.span.line == want_span.line && diag.span.col == want_span.col &&
+             diag.span.end_line == want_span.end_line && diag.span.end_col == want_span.end_col);
+  prog_ok = progress.parsed == want_parsed && progress.typed == want_typed && progress_laws_ok(&progress, want_laws);
+  passed = code_ok && exp_ok && span_ok && prog_ok;
+  if (!passed) {
+    fprintf(stderr, "FAIL check_case want=%s got=%s exp=%d/%s found=%d/%s span=%d:%d..%d:%d prog=%u/%u laws=%d/%d/%d/%d/%d\n",
+            want_code == NULL ? "ok" : want_code, ok ? "ok" : diag.code == NULL ? "NULL" : diag.code,
+            diag.has_expected, diag.expected, diag.has_found, diag.found,
+            diag.span.line, diag.span.col, diag.span.end_line, diag.span.end_col,
+            progress.parsed, progress.typed,
+            progress.laws_discharged, progress.laws_assumed, progress.laws_at_target,
+            progress.laws_external, progress.laws_total);
+  }
+  arena_release(&arena);
+  return passed;
+}
+
+static int check_s16_front(void) {
+  int ok = 1;
+  ok &= check_codes_table();
+  ok &= run_lex_case("def x : Nat := +\n", "LEX_CHAR", 1, 16, 1, 17);
+  ok &= run_lex_case("def x : Nat := 99999999999999999999999999\n", "LEX_NAT_RANGE", 1, 16, 1, 42);
+  ok &= run_lex_case("def x : Word := 4294967296w\n", "LEX_WORD_RANGE", 1, 17, 1, 28);
+  ok &= run_parse_expect_case("def x : Nat := (1\n", "')'", "end of input", 2, 1, 2, 1);
+  ok &= run_check_case("def domOne : Nat := 1\n",
+                       "def a : Nat := 1\ndef b : Nat := 2\n",
+                       CHECK_KIT, NULL, NULL, NULL, span_make(0, 0, 0, 0), 2u, 2u, 1);
+  ok &= run_check_case("def domOne : Nat := 1\n",
+                       "def a : Nat := 1\ndef wrong : Flag := 1\n",
+                       CHECK_KIT, "TYPE_MISMATCH", "Flag", "Nat", span_make(2, 1, 2, 22), 2u, 1u, 1);
+  ok &= run_check_case(NULL,
+                       "def f : Nat -> Nat := fun (x : Flag) => x\n",
+                       CHECK_KIT, "TYPE_MISMATCH", "Nat", "Flag", span_make(1, 1, 1, 42), 1u, 0u, 1);
+  ok &= run_check_case(NULL,
+                       "def p : Path Nat 0 1 := refl\n",
+                       CHECK_KIT, "PATH_END", "1", "0", span_make(1, 1, 1, 29), 1u, 0u, 1);
+  ok &= run_check_case("family Committee := committee (cmSafe : Path Nat 0 1)\n",
+                       "def board : Committee := committee refl\n",
+                       CHECK_KIT, "REFUSE_SAFETY", NULL, NULL, span_make(1, 1, 1, 40), 1u, 0u, 1);
+  ok &= run_check_case("def domBad : Flag := 1\n",
+                       "def a : Nat := 1\n",
+                       CHECK_KIT, "TYPE_MISMATCH", "Flag", "Nat", span_make(0, 0, 0, 0), 1u, 0u, 0);
+  return ok;
 }
 
 static int checked(const char *text, Origin origin, CheckMode mode, const char *want) {
@@ -929,6 +1099,8 @@ int main(void) {
   ok &= guest("def ptUse : Unit := ptMulC", "REFUSE_WORD");
   /* S8b: and for the builtin pairCheckC (Q-S8b-1 (a)). */
   ok &= guest("def pairUse : Unit := pairCheckC", "REFUSE_WORD");
+  /* S16: fix-hint table, spans, expected/found, law_field clear and progress. */
+  ok &= check_s16_front();
   if (ok) puts("domain regressions: passed");
   return ok ? 0 : 1;
 }

@@ -6,12 +6,12 @@ TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
-FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/fmt.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
+FRONT = src/front/base.c src/front/codes.c src/front/lexer.c src/front/parser.c src/front/fmt.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c
 # The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
 # (a copy of permit-lang). src/front/report.c writes the report lines.
 JSON = src/jsonout.c host/jsonin.c host/jcs.c
-REPORT = src/front/report.c src/front/noir.c src/front/tfhe.c src/front/bristol.c $(JSON)
+REPORT = src/front/report.c src/front/checkjson.c src/front/noir.c src/front/tfhe.c src/front/bristol.c $(JSON)
 SRC = src/main.c $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))

@@ -9,10 +9,10 @@ TinyCC builds it.
 
 These files make the language and its Wasm target:
 
-- the front end: `src/front/` (including `fmt.c`, `fmt.h`, `report.c`,
-  `report.h`, `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`, `bristol.c`,
-  `bristol.h`), `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h`
-  and `src/main.c`
+- the front end: `src/front/` (including `codes.c`, `codes.h`, `checkjson.c`,
+  `checkjson.h`, `fmt.c`, `fmt.h`, `report.c`, `report.h`, `noir.c`, `noir.h`,
+  `tfhe.c`, `tfhe.h`, `bristol.c`, `bristol.h`), `src/ir.h`, `src/target.h`,
+  `src/jsonout.c`, `src/jsonout.h` and `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` (`domain/domain.lang`,
   `domain/t1.lang`, `domain/wrk.lang`) and `gen/`
@@ -24,20 +24,22 @@ These files make the language and its Wasm target:
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
   `test/report/`, `test/noir/`, `test/tfhe/`, `test/bristol/`,
-  `test/fmt/`, `test/review.sh`, `test/fronttool.c`, `test/pathtool.c`,
-  `test/notraptool.c`, `test/enginetool.c`, `test/reporttool.c`,
-  `test/jsontool.c`, `test/tfhetool.c`, `test/bristoltool.c`,
-  `test/wrktool.c` and `test/cryptotool.c`
+  `test/fmt/`, `test/json/`, `test/review.sh`, `test/fronttool.c`,
+  `test/pathtool.c`, `test/notraptool.c`, `test/enginetool.c`,
+  `test/reporttool.c`, `test/jsontool.c`, `test/tfhetool.c`,
+  `test/bristoltool.c`, `test/wrktool.c`, `test/membertool.c` and
+  `test/cryptotool.c`
 - the T2 Noir packages (S12, S13 `TFHE_LWE_*`): `noir/gavel/` (the
   `langc noir` text of `test/noir/auction.lang`), `noir/elig/`,
   `noir/outcome/` and `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host, report, Noir, TFHE, Bristol and WRK docs: `docs/host/README.md`,
-  `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
+- the host, report, Noir, TFHE, Bristol, WRK and check-JSON docs:
+  `docs/host/README.md`, `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
   `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md`,
-  `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md` and `formers/tcc-wasm.md`
+  `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md`, `docs/CHECK-JSON.md`
+  and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -97,7 +99,7 @@ The compiler enforces these rules:
 ## CLI
 
 ```sh
-build/langc check PROG
+build/langc check [--json] PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG [--text]
@@ -109,7 +111,10 @@ build/langc bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bi
 build/langc fmt [--check] PROG
 ```
 
-- `check` prints `ok`, or refuses the program.
+- `check` prints `ok`, or refuses the program. With `--json` (either
+  `check --json PROG` or `check PROG --json`), it writes one RFC 8785 (JCS)
+  JSON line with diagnostics, fix hints and progress counts
+  (`docs/CHECK-JSON.md`, see "JSON check output").
 - `eval` prints the normal form of `NAME`. Each argument is a decimal
   number. An entry has no trap (see "No traps").
 - `ir` prints the first-order IR. It has one `func` for each entry.
@@ -138,9 +143,33 @@ build/langc fmt [--check] PROG
 
 The exit status is 0 for success, 1 for a refused program, a non-canonical
 `fmt --check` input, or a failed write on `report`, `noir`, `tfhe` or
-`bristol`, and 2 for a usage, input IO, OOM, or `fmt` write error. A
-diagnostic on stderr has the form `langc: CODE: DEF: message` (except
-`fmt --check`, which prints `PROG:LINE: not canonical`).
+`bristol`, and 2 for a usage, input IO, OOM, `fmt` write error, or
+`check --json` write error. A diagnostic on stderr has the form
+`langc: CODE: DEF: message` (except `fmt --check`, which prints
+`PROG:LINE: not canonical`, and `check --json` exit 1, which writes the
+diagnostic only in the JSON line on stdout with empty stderr).
+
+### JSON check output
+
+`langc [--kit] check --json PROG` (also `check PROG --json`, S16, A2,
+Q-S16-1..4 (a)) checks `PROG` and writes one RFC 8785 (JCS) JSON line to
+stdout (`docs/CHECK-JSON.md`):
+
+- Top-level keys in JCS order: `diagnostics` (empty array on accept, or one
+  diagnostic object with the 7 fixed keys `code`, `def`, `expected`, `fix`,
+  `found`, `message`, `span` and `null` for absent fields) and `progress`
+  (7 integer counts: `laws_assumed`, `laws_at_target`, `laws_discharged`,
+  `laws_external`, `laws_total`, `parsed`, `typed`).
+- Fix hints come from the 71-row table in `src/front/codes.c` (all 70 codes
+  emitted in `src/` plus `REFUSE_FORMER`). `expected` and `found` are set on
+  `PARSE_EXPECT`, `TYPE_MISMATCH` (`expect` and binder check) and
+  `PATH_END`/`PATH_UIP`, and cleared when `law_field` rewrites a proof-field
+  error.
+- Exit 0 on accept (1 JCS line stdout, empty stderr), exit 1 on lex, parse or
+  check refusal (1 JCS line stdout, empty stderr), and exit 2 on `USAGE`,
+  `IO`, `IO_SIZE`, `OOM` or write/flush error (`SIGPIPE` is ignored before
+  `out_line` + `fflush`; text diagnostic on stderr). A `PROG` starting with
+  `-` is refused with `USAGE`.
 
 ### Canonical text
 
@@ -504,8 +533,9 @@ TCP loopback harness for `build/gaveld member`:
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
 lines, the S11 report lines, the S12 Noir lines, the S13 TFHE/share
-lines, the S14 Bristol lines, the S14b WRK lines and the S14c `gaveld` member
-line. `docs/STATUS.md` (Implemented) gives all counts of today:
+lines, the S14 Bristol lines, the S14b WRK lines, the S14c `gaveld` member
+line, the S15 `fmt` lines and the S16 `check --json` lines. `docs/STATUS.md`
+(Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -554,6 +584,10 @@ line. `docs/STATUS.md` (Implemented) gives all counts of today:
 | `fmt not canonical: 1 checked` | `langc fmt --check test/fmt/check.lang` exits 1 with empty stdout and `test/fmt/check.lang:3: not canonical` on stderr |
 | `fmt usage: 1 checked` | bad `fmt` CLI arguments (`fmt check.lang --bad` and `fmt --check`) exit 2 with `USAGE`; a generated 1001-binder grouped Pi whose canonical split exceeds parser depth exits 1 with `PARSE_DEPTH` and empty stdout (`Q-S15-6 (a1)`) |
 | `fmt same ir: 10 checked` | for the fixed 10-file non-empty IR list (`Q-S15-5 (a)`), `langc [kit] ir` of `F` and of `fmt(F)` are byte-equal |
+| `json rows: 18 checked` | `langc [--kit] check --json` matches all 18 `test/json/*.json` goldens (ok, lex, parse, `TYPE_MISMATCH`, `PATH_END`, 13 refusal codes) with empty stderr and flag-order parity (`check PROG --json` equals `check --json PROG` on ok and `REFUSE_SAFETY`) |
+| `json codes: 13 of 13` | all 12 section 7 check refusal codes plus `REFUSE_CELL` appear in `test/json/expect.txt` with non-null `"fix"` strings in their golden `.json` files |
+| `json usage: 5 checked` | 4 bad `check --json` CLI invocations (`USAGE`) and 1 missing file (`IO`) exit 2 with empty stdout and matching stderr prefix |
+| `check json write errors: 3 checked` | `build/reporttool --check-json` checks `langc check --json` on `test/report/params.lang` with writable stdout (exit 0), read-only stdout (exit 2) and a closed pipe (exit 2) |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

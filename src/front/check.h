@@ -71,7 +71,30 @@ typedef enum {
   CHECK_KIT
 } CheckMode;
 
+/* Law count table from docs/PLAN.md section 6 ("Count at S8b", Q-S11-8 (a),
+   Q-S16-4 (a)). Shared by `langc report` and `langc check --json`. */
+#define GAVEL_LAWS_TOTAL 31
+#define GAVEL_LAWS_DISCHARGED 10
+#define GAVEL_LAWS_AT_TARGET 2
+#define GAVEL_LAWS_ASSUMED 13
+#define GAVEL_LAWS_EXTERNAL 6
+
+/* Progress summary of `check_program_progress` (A2, Q-S16-4 (a)).
+   PARSED and TYPED count ORIGIN_PROGRAM declarations (an and-block counts
+   each sort; TYPED stops before the first failing declaration). The LAWS_*
+   counts are populated once the domain declarations check. */
+typedef struct {
+  uint32_t parsed;
+  uint32_t typed;
+  int laws_discharged;
+  int laws_assumed;
+  int laws_at_target;
+  int laws_external;
+  int laws_total;
+} CheckProgress;
+
 int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode);
+int check_program_progress(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode, CheckProgress *progress);
 /* Returns 1 when TYPE is the type of an entry. */
 int entry_of(Machine *m, const Value *type, Entry *out);
 

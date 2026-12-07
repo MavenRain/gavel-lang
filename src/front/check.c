@@ -20,7 +20,7 @@
 #define NO_FAMILY UINT32_MAX
 #define NO_DEF UINT32_MAX
 
-#define FAIL(c, code, ...) diag_fail((c)->m->diag, (code), (c)->m->def, __VA_ARGS__)
+#define FAIL(c, code, ...) diag_fail_at((c)->m->diag, (c)->m->def_span, (code), (c)->m->def, __VA_ARGS__)
 
 typedef struct Scope Scope;
 struct Scope {
@@ -503,11 +503,16 @@ static void pop(Checker *c) {
 /* 1 when a term of type FOUND can stand where WANT is expected.
    Universes are not cumulative (former F14). */
 static int expect(Checker *c, const Value *found, const Value *want) {
+  const char *ws;
+  const char *fs;
   if (found == NULL || want == NULL)
     return 0;
   if (conv_values(c->m, c->level, found, want))
     return 1;
-  return FAIL(c, "TYPE_MISMATCH", "expected a term of type %s, found a term of type %s", show(c, want), show(c, found));
+  ws = show(c, want);
+  fs = show(c, found);
+  return diag_fail_expect(c->m->diag, c->m->def_span, ws, fs, "TYPE_MISMATCH", c->m->def,
+                          "expected a term of type %s, found a term of type %s", ws, fs);
 }
 
 static const Scope *find_local(const Checker *c, const char *name) {
@@ -550,9 +555,13 @@ static const Value *at(Checker *c, const Core *k, const Value *r) {
 }
 
 static int end_fail(Checker *c, int uip, const char *side, const Value *found, const Value *want) {
+  const char *fs = show(c, found);
+  const char *ws = show(c, want);
   if (uip)
-    return FAIL(c, "PATH_UIP", "the path at %s is %s, but the type needs %s; these ends are paths, and only a rule of uniqueness of identity proofs can make them equal (rule R9)", side, show(c, found), show(c, want));
-  return FAIL(c, "PATH_END", "the path at %s is %s, but the type needs %s", side, show(c, found), show(c, want));
+    return diag_fail_expect(c->m->diag, c->m->def_span, ws, fs, "PATH_UIP", c->m->def,
+                            "the path at %s is %s, but the type needs %s; these ends are paths, and only a rule of uniqueness of identity proofs can make them equal (rule R9)", side, fs, ws);
+  return diag_fail_expect(c->m->diag, c->m->def_span, ws, fs, "PATH_END", c->m->def,
+                          "the path at %s is %s, but the type needs %s", side, fs, ws);
 }
 
 /* The end check of a path against the path type E: V0 and V1 are its
@@ -2639,6 +2648,7 @@ static void law_field(Checker *c, const CtorInfo *ci, uint32_t j) {
   for (i = 0; i < (uint32_t)(sizeof LAW_FIELDS / sizeof LAW_FIELDS[0]); i++) {
     if (strcmp(fam, LAW_FIELDS[i].family) == 0 && strcmp(field, LAW_FIELDS[i].field) == 0) {
       d->code = LAW_FIELDS[i].code;
+      diag_clear_expect(d);
       snprintf(d->msg, sizeof d->msg, "%s: the proof field %s of %s does not check, so the law %s does not hold; %s", d->def, field, ci->name, LAW_FIELDS[i].law, LAW_FIELDS[i].ruling);
       return;
     }
@@ -3066,9 +3076,16 @@ static const Core *checked_annotation(Checker *c, const Term *ann, const Value *
   uint64_t level = 0;
   const Core *a = check_type(c, ann, &level);
   const Value *v = here(c, a);
+  const char *vs;
+  const char *ds;
   if (v == NULL)
     return NULL;
-  return conv_values(c->m, c->level, v, dom) ? a : nul(FAIL(c, "TYPE_MISMATCH", "the binder type %s differs from the expected type %s", show(c, v), show(c, dom)));
+  if (conv_values(c->m, c->level, v, dom))
+    return a;
+  vs = show(c, v);
+  ds = show(c, dom);
+  return nul(diag_fail_expect(c->m->diag, c->m->def_span, ds, vs, "TYPE_MISMATCH", c->m->def,
+                              "the binder type %s differs from the expected type %s", vs, ds));
 }
 
 /* A path abstraction against the path type HINT: the body at the interval
@@ -5019,6 +5036,10 @@ static void cocell_text(Text *t, const Decl *d, uint64_t n, const CocellField *k
   text_add(t, " .p .x .y .r)\n");
 }
 
+static Span decl_span(const Decl *d) {
+  return d->origin == ORIGIN_PROGRAM ? span_make(d->line, d->col, d->end_line, d->end_col) : span_make(0, 0, 0, 0);
+}
+
 /* A fresh context for the declaration NAME at INDEX of the list. */
 static void checker_reset(Checker *c, size_t index, const char *name) {
   c->decl_index = index;
@@ -5032,6 +5053,7 @@ static void checker_reset(Checker *c, size_t index, const char *name) {
   c->fold_targets = NULL;
   c->elim_motive = NULL;
   c->m->def = name;
+  c->m->def_span = index < c->decls->count ? decl_span(&c->decls->items[index]) : span_make(0, 0, 0, 0);
 }
 
 /* A declaration that a cofamily elaborates to: a fresh context, then rule
@@ -5133,11 +5155,53 @@ static int check_decl(Checker *c, const Decl *d) {
   return check_def(c, d);
 }
 
-int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode) {
+static int check_decls(Checker *c, size_t *stop) {
+  size_t i;
+  for (i = 0; i < c->decls->count; i++) {
+    checker_reset(c, i, c->decls->items[i].name);
+    /* Each declaration starts with the full fuel (Q-S8b-15), thus a
+       program does not lose fuel to the prelude before it. */
+    c->m->fuel = EVAL_FUEL_STEPS;
+    if (!check_decl(c, &c->decls->items[i])) {
+      *stop = i;
+      return 0;
+    }
+    /* The other sorts of a block are checked with its first sort (S6). */
+    i += c->decls->items[i].kind == DECL_FAMILY && c->decls->items[i].block_count > 1u ? c->decls->items[i].block_count - 1u : 0u;
+  }
+  *stop = c->decls->count;
+  return 1;
+}
+
+static void fill_progress(const DeclList *decls, size_t stop, int domain_ok, CheckProgress *progress) {
+  size_t j;
+  if (progress == NULL)
+    return;
+  memset(progress, 0, sizeof *progress);
+  for (j = 0; j < decls->count; j++) {
+    int prog = decls->items[j].origin == ORIGIN_PROGRAM;
+    progress->parsed += prog ? 1u : 0u;
+    progress->typed += prog && j < stop ? 1u : 0u;
+  }
+  if (!domain_ok)
+    return;
+  progress->laws_discharged = GAVEL_LAWS_DISCHARGED;
+  progress->laws_assumed = GAVEL_LAWS_ASSUMED;
+  progress->laws_at_target = GAVEL_LAWS_AT_TARGET;
+  progress->laws_external = GAVEL_LAWS_EXTERNAL;
+  progress->laws_total = GAVEL_LAWS_TOTAL;
+}
+
+int check_program_progress(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode, CheckProgress *progress) {
   Checker c;
   size_t ctors = 0;
   size_t extra = 0;
   size_t i;
+  size_t stop = 0;
+  int ok;
+  int domain_ok;
+  if (progress != NULL)
+    memset(progress, 0, sizeof *progress);
   memset(m, 0, sizeof *m);
   m->arena = arena;
   m->diag = diag;
@@ -5162,18 +5226,16 @@ int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, C
   c.m = m;
   c.decls = decls;
   c.mode = mode;
-  for (i = 0; i < decls->count; i++) {
-    checker_reset(&c, i, decls->items[i].name);
-    /* Each declaration starts with the full fuel (Q-S8b-15), thus a
-       program does not lose fuel to the prelude before it. */
-    m->fuel = EVAL_FUEL_STEPS;
-    if (!check_decl(&c, &decls->items[i]))
-      return 0;
-    /* The other sorts of a block are checked with its first sort (S6). */
-    i += decls->items[i].kind == DECL_FAMILY && decls->items[i].block_count > 1u ? decls->items[i].block_count - 1u : 0u;
-  }
+  ok = check_decls(&c, &stop);
+  domain_ok = ok || (stop < decls->count && decls->items[stop].origin == ORIGIN_PROGRAM);
+  fill_progress(decls, stop, domain_ok, progress);
   m->def = NULL;
-  return 1;
+  m->def_span = span_make(0, 0, 0, 0);
+  return ok;
+}
+
+int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode) {
+  return check_program_progress(arena, decls, m, diag, mode, NULL);
 }
 
 /* S9a (D5): 1 when the field F is one out word: a Nat, a Flag, a Word or a

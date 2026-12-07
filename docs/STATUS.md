@@ -300,7 +300,45 @@ pending). The next slice is S9: the Wasm module with the prelude.
   17 single-site mutants across `fmt.c`, `main.c`, `fronttool.c` after
   `Q-S15-6 (a1)`, 459 ps samples, 0 guard events): `17/17` KILLED, `0` LIVE,
   2 controls (`m00`, `m99`) PASS.
-- The gate (S15, 56 kept lines, `W/s15/gate-s15-u4-want.txt` `31e64ea5`,
+- S16: A2 `langc [--kit] check --json PROG` (`docs/CHECK-JSON.md`,
+  `docs/host/README.md`, `Q-S16-1..6 (a)`, keeping `OI-39`, `OI-47`, `OI-48`
+  OPEN and section 6 counts `10/13/2/6 = 31` unchanged): adds `Span` and
+  `diag_fail_at`/`diag_fail_expect`/`diag_clear_expect` in
+  `src/front/base.{h,c}` (text `diag_print` unchanged); 71-row byte-sorted
+  fix-hint table `src/front/codes.{h,c}` (all 70 emitted codes in `src/` plus
+  `REFUSE_FORMER`, USER-approved texts in S16 s5); `Span def_span` in
+  `src/front/core.h`; exact lex spans in `src/front/lexer.c`; token spans and
+  `expected`/`found` in `src/front/parser.c`; `def_span` propagation in
+  `src/front/eval.c`; shared `GAVEL_LAWS_*` constants, `CheckProgress`,
+  `check_program_progress`, `expect`/binder/`end_fail` `expected`/`found`,
+  and `law_field` clearing in `src/front/check.{h,c}` (`src/front/report.c`
+  reuses `GAVEL_LAWS_*`); RFC 8785 (JCS) writer `src/front/checkjson.{h,c}`;
+  CLI option parsing (`check --json PROG` and `check PROG --json`, rejecting
+  `-` path as `USAGE`, ignoring `SIGPIPE` before `out_line` + `fflush`, exit
+  `0`/`1`/`2`, empty stderr on JSON exit `1`) in `src/main.c`; and
+  `codes.c`/`checkjson.c` in `Makefile`. `test/fronttool.c` adds
+  `check_s16_front`; `test/reporttool.c` adds `--check-json` (0/2/2 write
+  errors); `test/json/` adds `expect.txt` and 18 golden `.json` files;
+  `test/gate.sh` adds 4 kept lines (`json rows: 18 checked`, `json codes: 13
+  of 13`, `json usage: 5 checked`, `check json write errors: 3 checked`; solo
+  S16 block on R: `3.190 s` CPU, `< 5 s` target, `solo fail: 0`). `4bcf9a9`
+  baseline gate (`Q-S16-6 (a)`): `EXIT 0`, `guard none`, `0 B` mkerr, 56 kept
+  lines identical to `W/s15/gate-s15-u4-want.txt` (`31e64ea5`), `1161.3 s`
+  children CPU (`895.5 u + 265.8 s`, within `1320 s`), `1238.3 s` wall,
+  `1570048 KiB` peak tree RSS. Full u4 gate GREEN (`make -B check` under 4 GiB
+  fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, 60 kept lines
+  (`W/s16/gate-s16-u4-want.txt` `f40885d9`, diff vs baseline adds only the 4
+  S16 lines), 0 failures, 0 warnings (`make check-clang` rc 0), `1091.8 s`
+  children CPU (`873.8 u + 218.0 s`, within `1320 s` budget), `1157.8 s` wall,
+  `1465968 KiB` (`1.40 GiB`) peak tree RSS (`4020` samples), `build/langc`
+  `70c8b303`, `build/fronttool` `6767da54`, `build/reporttool` `feab15db`
+  (`W/s16/u4-bins.sha1` `f63bc0c2`). Copy-tree mutants (u5,
+  `W/s16/u5/u5-results.tsv` `fb90b4d2`, `W/s16/u5-REPORT.md` `e6aac945`, 14
+  single-site mutants `M01..M14` across `base.c`, `codes.c`, `lexer.c`,
+  `parser.c`, `check.c`, `checkjson.c`, `main.c`, 352 ps samples, 0 guard
+  events, `78.0 s` children CPU): `14/14` KILLED, `0` LIVE, controls `m00`
+  PASS and `m99` KILLED.
+- The gate (S16, 60 kept lines, `W/s16/gate-s16-u4-want.txt` `f40885d9`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
@@ -319,14 +357,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   mismatches, 9 honest and 22 tamper wrk suite cases with 0 mismatches,
   6 honest and 17 fault gaveld member cases with 0 mismatches, 48 fmt
   idempotent checks, 5 fmt golden texts, 1 fmt not-canonical check, 1 fmt
-  usage check, 10 fmt same-ir checks, 47 differential and 7
-  golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
+  usage check, 10 fmt same-ir checks, 18 json rows, 13 of 13 json refusal
+  codes, 5 json usage rows, 3 check-json write-error rows, 47 differential
+  and 7 golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
   `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S16 to S22: A2 to A7 and the close.
+1. S17 to S22: A3 to A7 and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -347,7 +386,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    `gaveld` member mode (`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`,
    `build/membertool`, closing `OI-18` and `OI-41`). S15 adds A1 canonical
    forms and `langc fmt` (`src/front/fmt.{h,c}`, `test/fmt/`, 5 gate lines,
-   `Q-S15-1..6`). S16 comes next.
+   `Q-S15-1..6`). S16 adds A2 `langc check --json` (`src/front/codes.{h,c}`,
+   `src/front/checkjson.{h,c}`, `test/json/`, `docs/CHECK-JSON.md`, 4 gate
+   lines, `Q-S16-1..6`). S17 comes next.
 
 ## Known limits
 

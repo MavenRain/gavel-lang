@@ -82,12 +82,12 @@ typedef struct {
 } Spine;
 
 static const Value *oom(Machine *m) {
-  diag_fail(m->diag, "OOM", m->def, "the arena limit is reached");
+  diag_fail_at(m->diag, m->def_span, "OOM", m->def, "the arena limit is reached");
   return NULL;
 }
 
 static const Value *internal(Machine *m, const char *what) {
-  diag_fail(m->diag, "INTERNAL", m->def, "the evaluator found %s", what);
+  diag_fail_at(m->diag, m->def_span, "INTERNAL", m->def, "the evaluator found %s", what);
   return NULL;
 }
 
@@ -97,7 +97,7 @@ static int spend(Machine *m, uint64_t steps) {
     return 1;
   }
   m->fuel = 0;
-  return diag_fail(m->diag, "EVAL_FUEL", m->def, "the evaluation takes more than %u steps", EVAL_FUEL_STEPS);
+  return diag_fail_at(m->diag, m->def_span, "EVAL_FUEL", m->def, "the evaluation takes more than %u steps", EVAL_FUEL_STEPS);
 }
 
 static int enter(Machine *m) {
@@ -105,7 +105,7 @@ static int enter(Machine *m) {
     m->depth++;
     return 1;
   }
-  return diag_fail(m->diag, "EVAL_DEPTH", m->def, "the evaluation nests deeper than %u levels", EVAL_DEPTH_LIMIT);
+  return diag_fail_at(m->diag, m->def_span, "EVAL_DEPTH", m->def, "the evaluation nests deeper than %u levels", EVAL_DEPTH_LIMIT);
 }
 
 static Value *new_value(Machine *m, ValKind kind) {

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "front/check.h"
+#include "front/checkjson.h"
 #include "front/fmt.h"
 #include "front/front.h"
 #include "front/lower.h"
@@ -65,7 +66,7 @@ static const struct {
 };
 
 static int usage(FILE *err) {
-  fputs("usage: langc [--kit] check PROG\n"
+  fputs("usage: langc [--kit] check [--json] PROG\n"
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG [--text]\n"
@@ -232,6 +233,13 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   opt->prog_path = argv[2];
   switch (opt->command) {
     case CMD_CHECK:
+      /* check [--json] PROG (S16, Q-S16-3 (a)), or check PROG --json. */
+      opt->json = strcmp(argv[2], "--json") == 0;
+      if (opt->json && argc < 4) return diag_fail(diag, "USAGE", NULL, "check --json needs a program path");
+      opt->prog_path = argv[2 + opt->json];
+      if (!opt->json && argc == 4 && strcmp(argv[3], "--json") == 0) opt->json = 1;
+      if (opt->json && opt->prog_path[0] == '-') return diag_fail(diag, "USAGE", NULL, "check needs a program path, got '%s'", opt->prog_path);
+      return argc == 3 + opt->json ? 1 : diag_fail(diag, "USAGE", NULL, "check takes only --json and a program path");
     case CMD_IR:
     case CMD_REPORT:
     case CMD_NOIR:
@@ -413,6 +421,49 @@ static int run_fmt(const Options *opt, Arena *arena, Diag *diag) {
   return 0;
 }
 
+static int is_oom_diag(const Diag *d) {
+  return !d->set || (d->code != NULL && strcmp(d->code, "OOM") == 0);
+}
+
+static int copy_oom_diag(Diag *dst, const Diag *src) {
+  if (src->set) *dst = *src;
+  diag_fail(dst, "OOM", NULL, "out of memory");
+  return 2;
+}
+
+static int ignore_sigpipe(Diag *diag, const char *def) {
+#ifdef SIGPIPE
+  if (signal(SIGPIPE, SIG_IGN) == SIG_ERR)
+    return diag_fail(diag, "IO", def, "cannot ignore SIGPIPE");
+#else
+  (void)diag;
+  (void)def;
+#endif
+  return 1;
+}
+
+/* langc [--kit] check --json PROG (S16, Q-S16-1..4 (a)): writes one RFC 8785
+   (JCS) JSON line to stdout on accept (exit 0) or lex/parse/check refusal
+   (exit 1, empty stderr). USAGE, IO, IO_SIZE, OOM and stdout write errors
+   return exit 2 with a text diagnostic on stderr. */
+static int run_check_json(const Options *opt, Arena *arena, Diag *diag) {
+  char *text = NULL;
+  size_t len = 0;
+  DeclList decls;
+  Machine machine;
+  CheckProgress progress = {0};
+  Diag check_diag;
+  int ok;
+  if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
+  diag_init(&check_diag);
+  ok = front_load(arena, opt->prog_path, text, len, &decls, &check_diag);
+  if (ok) ok = check_program_progress(arena, &decls, &machine, &check_diag, opt->mode, &progress);
+  if (!ok && is_oom_diag(&check_diag)) return copy_oom_diag(diag, &check_diag);
+  if (!ignore_sigpipe(diag, "check")) return 2;
+  if (!check_json_write(arena, stdout, opt->prog_path, ok ? NULL : &check_diag, &progress, diag)) return 2;
+  return ok ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
   Diag diag;
   diag_init(&diag);
@@ -425,7 +476,9 @@ int main(int argc, char **argv) {
   opt.mode = kit ? CHECK_KIT : CHECK_GUEST;
   Arena arena;
   arena_init(&arena, ARENA_LIMIT_BYTES);
-  int status = opt.command == CMD_FMT ? run_fmt(&opt, &arena, &diag) : run(&opt, &arena, &diag);
+  int status = opt.command == CMD_FMT ? run_fmt(&opt, &arena, &diag)
+             : opt.command == CMD_CHECK && opt.json ? run_check_json(&opt, &arena, &diag)
+             : run(&opt, &arena, &diag);
   arena_release(&arena);
   if (status != 0 && diag.set) diag_print(&diag, stderr);
   return status;

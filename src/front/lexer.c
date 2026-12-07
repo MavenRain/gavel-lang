@@ -186,9 +186,11 @@ static unsigned hex_value(char c) {
 static int lex_word(Lexer *lx, size_t start, int line, int col, uint64_t value, int overflow) {
   advance(lx, 1);
   if (overflow || value > 0xffffffffu)
-    return diag_fail(lx->diag, "LEX_WORD_RANGE", NULL, "%s:%d:%d: a Word literal is larger than 0xffffffff", lx->source, line, col);
+    return diag_fail_at(lx->diag, span_make(line, col, lx->line, lx->col),
+                        "LEX_WORD_RANGE", NULL, "%s:%d:%d: a Word literal is larger than 0xffffffff", lx->source, line, col);
   if (is_ident_start(peek(lx, 0)) || is_digit(peek(lx, 0)))
-    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a Word literal", lx->source, lx->line, lx->col);
+    return diag_fail_at(lx->diag, span_make(lx->line, lx->col, lx->line, lx->col + 1),
+                        "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a Word literal", lx->source, lx->line, lx->col);
   push(lx, TOK_WORD, start, line, col)->nat = value;
   return 1;
 }
@@ -205,8 +207,11 @@ static int lex_hex(Lexer *lx, size_t start, int line, int col) {
     digits++;
     advance(lx, 1);
   }
-  if (digits == 0 || peek(lx, 0) != 'w')
-    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a hex literal is 0x, hex digits (0-9, a-f) and w", lx->source, lx->line, lx->col);
+  if (digits == 0 || peek(lx, 0) != 'w') {
+    int width = lx->pos < lx->len && peek(lx, 0) != '\n' ? 1 : 0;
+    return diag_fail_at(lx->diag, span_make(lx->line, lx->col, lx->line, lx->col + width),
+                        "LEX_CHAR", NULL, "%s:%d:%d: a hex literal is 0x, hex digits (0-9, a-f) and w", lx->source, lx->line, lx->col);
+  }
   return lex_word(lx, start, line, col, value, overflow);
 }
 
@@ -227,10 +232,12 @@ static int lex_nat(Lexer *lx) {
   if (peek(lx, 0) == 'w')
     return lex_word(lx, start, line, col, value, overflow);
   if (overflow) {
-    return diag_fail(lx->diag, "LEX_NAT_RANGE", NULL, "%s:%d:%d: a Nat literal is larger than 2^64 - 1", lx->source, line, col);
+    return diag_fail_at(lx->diag, span_make(line, col, lx->line, lx->col),
+                        "LEX_NAT_RANGE", NULL, "%s:%d:%d: a Nat literal is larger than 2^64 - 1", lx->source, line, col);
   }
   if (is_ident_start(peek(lx, 0))) {
-    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a Nat literal", lx->source, lx->line, lx->col);
+    return diag_fail_at(lx->diag, span_make(lx->line, lx->col, lx->line, lx->col + 1),
+                        "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a Nat literal", lx->source, lx->line, lx->col);
   }
   push(lx, TOK_NAT, start, line, col)->nat = value;
   return 1;
@@ -277,7 +284,8 @@ static int lex_symbol(Lexer *lx) {
     default: break;
   }
   if (kind == TOK_EOF) {
-    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: unexpected byte 0x%02x", lx->source, line, col, (unsigned)(unsigned char)c);
+    return diag_fail_at(lx->diag, span_make(line, col, line, col + 1),
+                        "LEX_CHAR", NULL, "%s:%d:%d: unexpected byte 0x%02x", lx->source, line, col, (unsigned)(unsigned char)c);
   }
   advance(lx, width);
   push(lx, kind, start, line, col);

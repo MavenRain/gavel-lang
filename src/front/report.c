@@ -3,15 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "front/check.h"
 #include "front/report.h"
 #include "jsonout.h"
 
-/* Law count table from docs/PLAN.md section 6 ("Count at S8b", Q-S11-8 (a)). */
-#define LAWS_TOTAL 31
-#define LAWS_DISCHARGED 10
-#define LAWS_AT_TARGET 2
-#define LAWS_ASSUMED 13
-#define LAWS_EXTERNAL 6
 #define JCS_MAX_INT 9007199254740991ull
 
 typedef struct {
@@ -349,11 +344,11 @@ static int out_program_line(Machine *m, const Report *r, FILE *file) {
          out_key_int(&out, "params", (int64_t)r->param_count) &&
          out_key_int(&out, "outcomes", (int64_t)r->outcome_count) &&
          out_key_int(&out, "logs", (int64_t)r->log_count) &&
-         out_key_int(&out, "laws_total", LAWS_TOTAL) &&
-         out_key_int(&out, "laws_discharged", LAWS_DISCHARGED) &&
-         out_key_int(&out, "laws_at_target", LAWS_AT_TARGET) &&
-         out_key_int(&out, "laws_assumed", LAWS_ASSUMED) &&
-         out_key_int(&out, "laws_external", LAWS_EXTERNAL) &&
+         out_key_int(&out, "laws_total", GAVEL_LAWS_TOTAL) &&
+         out_key_int(&out, "laws_discharged", GAVEL_LAWS_DISCHARGED) &&
+         out_key_int(&out, "laws_at_target", GAVEL_LAWS_AT_TARGET) &&
+         out_key_int(&out, "laws_assumed", GAVEL_LAWS_ASSUMED) &&
+         out_key_int(&out, "laws_external", GAVEL_LAWS_EXTERNAL) &&
          out_text(&out, ",\"leaks\":[\"OI-10\",\"OI-14\"]}") &&
          out_line(&out, file);
 }

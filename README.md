@@ -52,6 +52,8 @@ The rest of the crypto layers and the targets do not exist yet.
   status on the tcc-wasm host.
 - `probe/CAPABILITY.md`: the host probe.
 - `docs/STATUS.md` and `docs/VALIDATION.md`: the status and the gate results.
+- `docs/CHECK-JSON.md`: the JSON output schema, fix hints and progress counts
+  for `langc check --json` (A2, S16).
 - `test/crypto/crypto.lang` and `build/cryptotool`: the C oracle for the Word
   and field ops (`src/crypto` is from quorum-lang 8d1a113). `test/gate.sh`
   evaluates its 581 rows. `test/crypto/chacha.lang` has the ChaCha20 rows and

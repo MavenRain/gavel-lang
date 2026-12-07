@@ -4,6 +4,56 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S16
+
+- S16 adds A2 `langc [--kit] check --json PROG` (`docs/CHECK-JSON.md`,
+  `docs/host/README.md`, `Q-S16-1..6 (a)`):
+  - `src/front/base.{h,c}` (`Span`, `span_make`, `Diag` span and
+    `expected`/`found` fields, `diag_fail_at`, `diag_fail_expect`,
+    `diag_clear_expect`; text `diag_print` unchanged); 71-row byte-sorted
+    fix-hint table `src/front/codes.{h,c}` (all 70 emitted codes in `src/`
+    plus `REFUSE_FORMER`, USER-approved texts in S16 s5); `Span def_span` in
+    `src/front/core.h`; exact lex spans in `src/front/lexer.c` (all 6 sites);
+    token spans and `expected`/`found` in `src/front/parser.c`; `def_span`
+    propagation in `src/front/eval.c`; shared `GAVEL_LAWS_*` constants,
+    `CheckProgress`, `check_program_progress`, `expect`/binder/`end_fail`
+    `expected`/`found`, and `law_field` clearing in `src/front/check.{h,c}`
+    (`src/front/report.c` reuses `GAVEL_LAWS_*`); RFC 8785 (JCS) writer
+    `src/front/checkjson.{h,c}`; `check [--json] PROG` and `check PROG --json`
+    in `src/main.c` (`-` path refused as `USAGE`, `SIGPIPE` ignored before
+    `out_line` + `fflush`, exit `0`/`1`/`2`, empty stderr on JSON exit `1`);
+    `codes.c` in `FRONT` and `checkjson.c` in `REPORT` in `Makefile`.
+  - `test/fronttool.c` adds `check_s16_front` (all 71 codes sorted/unique/ASCII
+    + unknown->NULL, lex spans, parse `expected`/`found`,
+    `check_program_progress`, binder mismatch, `PATH_END`, `law_field` clear,
+    failing-domain zero-laws); `test/reporttool.c` adds `--check-json` (0/2/2
+    write errors); `test/json/` adds `expect.txt` + 18 golden `.json` files;
+    `test/gate.sh` adds 4 kept lines (`json rows: 18 checked`, `json codes: 13
+    of 13`, `json usage: 5 checked`, `check json write errors: 3 checked`;
+    solo S16 block on R: `3.190 s` CPU, `< 5 s` CPU target, `solo fail: 0`).
+- Gate and mutation validation:
+  - `4bcf9a9` baseline gate (`Q-S16-6 (a)`): `EXIT 0`, `guard none`, `0 B`
+    mkerr, 56 kept lines identical to `W/s15/gate-s15-u4-want.txt`
+    (`31e64ea5`), `1161.3 s` children CPU (`895.5 u + 265.8 s`, within
+    `1320 s` budget), `1238.3 s` wall, `1570048 KiB` peak tree RSS.
+  - Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard):
+    `EXIT 0`, `guard none`, `0 B` mkerr, 60 kept lines
+    (`W/s16/gate-s16-u4-want.txt` `f40885d9`, diff vs baseline adds only the
+    4 S16 lines), 0 failures, 0 warnings (`make check-clang` rc 0),
+    `1091.8 s` children CPU (`873.8 u + 218.0 s`, within `1320 s` budget),
+    `1157.8 s` wall, `1465968 KiB` (`1.40 GiB`) peak tree RSS (`4020`
+    samples), `build/langc` `70c8b303`, `build/fronttool` `6767da54`,
+    `build/reporttool` `feab15db` (`W/s16/u4-bins.sha1` `f63bc0c2`).
+  - S16 u5 copy-tree mutants (`W/s16/u5/u5-results.tsv` `fb90b4d2`,
+    `W/s16/u5-REPORT.md` `e6aac945`, 14 single-site mutants `M01..M14` across
+    `base.c`, `codes.c`, `lexer.c`, `parser.c`, `check.c`, `checkjson.c`,
+    `main.c`, 352 ps samples, 0 guard events, `78.0 s` children CPU):
+    `14/14` KILLED, `0` LIVE, controls `m00` PASS and `m99` KILLED.
+- Open items: `OI-39`, `OI-47`, `OI-48` kept OPEN; PLAN section 6 counts
+  unchanged at `10/13/2/6 = 31`.
+- Next is S17: A4 `langc mcp`. `docs/PLAN.md` section 12 has rows S9b to
+  S16. The rest of the state is as at S15, below.
+
 ## State at S15
 
 - S15 adds A1 canonical forms and `langc [--kit] fmt [--check] PROG`

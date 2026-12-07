@@ -65,15 +65,58 @@ void diag_init(Diag *diag) {
   memset(diag, 0, sizeof *diag);
 }
 
-int diag_fail(Diag *diag, const char *code, const char *def, const char *fmt, ...) {
-  if (diag->set) return 0;
+Span span_make(int line, int col, int end_line, int end_col) {
+  Span span = {line, col, end_line, end_col};
+  return span;
+}
+
+void diag_clear_expect(Diag *diag) {
+  diag->has_expected = 0;
+  diag->has_found = 0;
+  diag->expected[0] = '\0';
+  diag->found[0] = '\0';
+}
+
+/* The caller makes sure that no failure is recorded. */
+static void diag_vfail(Diag *diag, Span span, const char *code, const char *def, const char *fmt,
+                       va_list args) {
   diag->set = 1;
   diag->code = code;
+  diag->span = span;
+  diag_clear_expect(diag);
   snprintf(diag->def, sizeof diag->def, "%s", def == NULL ? "-" : def);
+  vsnprintf(diag->msg, sizeof diag->msg, fmt, args);
+}
+
+int diag_fail(Diag *diag, const char *code, const char *def, const char *fmt, ...) {
+  if (diag->set) return 0;
   va_list args;
   va_start(args, fmt);
-  vsnprintf(diag->msg, sizeof diag->msg, fmt, args);
+  diag_vfail(diag, span_make(0, 0, 0, 0), code, def, fmt, args);
   va_end(args);
+  return 0;
+}
+
+int diag_fail_at(Diag *diag, Span span, const char *code, const char *def, const char *fmt, ...) {
+  if (diag->set) return 0;
+  va_list args;
+  va_start(args, fmt);
+  diag_vfail(diag, span, code, def, fmt, args);
+  va_end(args);
+  return 0;
+}
+
+int diag_fail_expect(Diag *diag, Span span, const char *expected, const char *found,
+                     const char *code, const char *def, const char *fmt, ...) {
+  if (diag->set) return 0;
+  va_list args;
+  va_start(args, fmt);
+  diag_vfail(diag, span, code, def, fmt, args);
+  va_end(args);
+  diag->has_expected = 1;
+  diag->has_found = 1;
+  snprintf(diag->expected, sizeof diag->expected, "%s", expected);
+  snprintf(diag->found, sizeof diag->found, "%s", found);
   return 0;
 }
 

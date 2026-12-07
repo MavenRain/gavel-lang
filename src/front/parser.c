@@ -69,9 +69,15 @@ static int oom(Parser *p) {
   return diag_fail(p->diag, "OOM", p->def, "%s: the arena limit is reached", p->source);
 }
 
+static Span tok_span(const Token *tok) {
+  return span_make(tok->line, tok->col, tok->line, tok->col + (int)tok->len);
+}
+
 static int fail_at(Parser *p, const Token *tok, const char *what) {
-  return diag_fail(p->diag, "PARSE_EXPECT", p->def, "%s:%d:%d: expected %s, found %s",
-                   p->source, tok->line, tok->col, what, tok_kind_name(tok->kind));
+  const char *found = tok_kind_name(tok->kind);
+  return diag_fail_expect(p->diag, tok_span(tok), what, found,
+                          "PARSE_EXPECT", p->def, "%s:%d:%d: expected %s, found %s",
+                          p->source, tok->line, tok->col, what, found);
 }
 
 static int expect(Parser *p, TokKind kind, const char *what) {
@@ -81,8 +87,10 @@ static int expect(Parser *p, TokKind kind, const char *what) {
 static int enter(Parser *p) {
   p->depth++;
   if (p->depth <= PARSE_MAX_DEPTH) return 1;
-  return diag_fail(p->diag, "PARSE_DEPTH", p->def, "%s:%d:%d: terms nest deeper than %d levels",
-                   p->source, cur(p)->line, cur(p)->col, PARSE_MAX_DEPTH);
+  const Token *tok = cur(p);
+  return diag_fail_at(p->diag, tok_span(tok), "PARSE_DEPTH", p->def,
+                      "%s:%d:%d: terms nest deeper than %d levels",
+                      p->source, tok->line, tok->col, PARSE_MAX_DEPTH);
 }
 
 static const char *token_text(Parser *p, const Token *tok) {

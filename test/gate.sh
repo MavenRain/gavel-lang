@@ -1144,6 +1144,74 @@ if [ "$fmt_ir" -eq 0 ]; then
   fail=$((fail + 1))
 fi
 echo "fmt same ir: $fmt_ir checked"
+# S16 A2: `langc [--kit] check --json PROG` (Q-S16-1..5 (a)).
+json_rows=0
+while read -r jmode jpath jwant jgolden jcode; do
+  jkit=""
+  [ "$jmode" = "kit" ] && jkit="--kit"
+  status=0
+  build/langc $jkit check --json "$jpath" >"$tmp/json.out" 2>"$tmp/json.err" || status=$?
+  if [ "$status" -eq "$jwant" ] && [ ! -s "$tmp/json.err" ] && cmp -s "$tmp/json.out" "test/json/$jgolden"; then
+    json_rows=$((json_rows + 1))
+  else
+    echo "FAIL json row $jgolden: exit $status (want $jwant): $(head -n 1 "$tmp/json.err")"
+    fail=$((fail + 1))
+  fi
+done <test/json/expect.txt
+for jpair in "guest:test/report/params.lang:0:ok.json" "guest:test/check/safety-tf.lang:1:refuse-safety.json"; do
+  jmode=${jpair%%:*}
+  jrest=${jpair#*:}
+  jpath=${jrest%%:*}
+  jrest=${jrest#*:}
+  jwant=${jrest%%:*}
+  jgolden=${jrest#*:}
+  jkit=""
+  [ "$jmode" = "kit" ] && jkit="--kit"
+  status=0
+  build/langc $jkit check "$jpath" --json >"$tmp/json.out" 2>"$tmp/json.err" || status=$?
+  if [ "$status" -ne "$jwant" ] || [ -s "$tmp/json.err" ] || ! cmp -s "$tmp/json.out" "test/json/$jgolden"; then
+    echo "FAIL json flag parity $jpath: exit $status (want $jwant)"
+    fail=$((fail + 1))
+  fi
+done
+[ "$json_rows" -eq 18 ] || fail=$((fail + 1))
+echo "json rows: $json_rows checked"
+json_codes=0
+for jcode in \
+  REFUSE_PARTIAL REFUSE_BOUND REFUSE_AMOUNT REFUSE_CELL REFUSE_FIXPOINT \
+  REFUSE_CLOCK REFUSE_PEEK REFUSE_SAFETY REFUSE_CENSOR REFUSE_FORK \
+  REFUSE_DEADLINE REFUSE_APPROX REFUSE_WORD; do
+  jgolden=$(awk -v c="$jcode" '$5 == c { print $4; exit }' test/json/expect.txt)
+  if [ -n "$jgolden" ] && [ -f "test/json/$jgolden" ] && rg -q -F "\"code\":\"$jcode\"" "test/json/$jgolden" && rg -q '"fix":"[^"]+"' "test/json/$jgolden"; then
+    json_codes=$((json_codes + 1))
+  else
+    echo "FAIL json code coverage: $jcode"
+    fail=$((fail + 1))
+  fi
+done
+echo "json codes: $json_codes of 13"
+json_usage=0
+for jcase in \
+  "USAGE:check --json" \
+  "USAGE:check --json --bad" \
+  "USAGE:check --bad --json" \
+  "USAGE:check --json test/report/params.lang extra" \
+  "IO:check --json $tmp/missing.lang"; do
+  jcode=${jcase%%:*}
+  jargs=${jcase#*:}
+  status=0
+  build/langc $jargs >"$tmp/json.out" 2>"$tmp/json.err" || status=$?
+  if [ "$status" -eq 2 ] && [ ! -s "$tmp/json.out" ] && rg -q "^langc: $jcode: " "$tmp/json.err"; then
+    json_usage=$((json_usage + 1))
+  else
+    echo "FAIL json usage ($jargs): exit $status: $(head -n 1 "$tmp/json.err")"
+    fail=$((fail + 1))
+  fi
+done
+echo "json usage: $json_usage checked"
+if ! build/reporttool --check-json build/langc test/report/params.lang; then
+  fail=$((fail + 1))
+fi
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
