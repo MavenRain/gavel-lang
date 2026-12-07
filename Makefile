@@ -19,21 +19,22 @@ NOTRAP_TOOL = test/notraptool.c
 # The engine (S10 U1): the ratify-lang 08cfe5d host engine. langc does not link it.
 ENGINE_TOOL = test/enginetool.c host/engine.c host/wasmread.c
 # gaveld (S10 U2): the T1 host in replay mode, on the same engine.
-GAVELD = host/gaveld.c host/engine.c host/wasmread.c
+GAVELD = host/gaveld.c host/wrk_common.c host/wrk_net.c host/engine.c host/wasmread.c
 REPORT_TOOL = test/reporttool.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
-WRK_TOOL = test/wrktool.c host/engine.c host/wasmread.c
+WRK_TOOL = test/wrktool.c host/wrk_common.c host/engine.c host/wasmread.c
+MEMBER_TOOL = test/membertool.c host/wrk_common.c host/engine.c host/wasmread.c
 # The crypto layer (S8): the C oracle of test/cryptotool.c. langc does not
 # link it; only build/cryptotool does.
 CRYPTO = src/crypto/u256.c src/crypto/bn254.c src/crypto/keccak.c src/crypto/poseidon.c
 CRYPTO_TOOL = test/cryptotool.c $(CRYPTO)
 HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
-.PHONY: build check check-clang clean
+.PHONY: build check check-clang check-member-full clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -86,6 +87,10 @@ build/wrktool: $(WRK_TOOL) $(HEADERS)
 	mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Werror -Isrc -Ihost -o build/wrktool $(WRK_TOOL)
 
+build/membertool: $(MEMBER_TOOL) $(HEADERS)
+	mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Werror -Isrc -Ihost -o build/membertool $(MEMBER_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -99,12 +104,19 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(TFHE_TOOL)
 	$(CC) $(CLANG_FLAGS) $(BRISTOL_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(WRK_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(MEMBER_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool
 	build/pathtool
+
+check-member-full: build/langc build/gaveld build/wrktool build/membertool
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/gavel-member-full.XXXXXX") || exit 1; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	build/langc --kit build domain/wrk.lang -o "$$tmp/wrk.wasm" && \
+	build/membertool "$$tmp/wrk.wasm" --full
 
 clean:
 	rm -rf build

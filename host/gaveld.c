@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "engine.h"
+#include "wrk_net.h"
 
 enum {
   P_WORDS = 16393, HS_WORDS = 8193,
@@ -350,10 +351,13 @@ int main(int argc, char **argv) {
   unsigned fn[KIND_COUNT] = {0, 0, 0, 0, 0, 0, 0};
   size_t size = 0;
   unsigned char *bytes = NULL;
-  FILE *f = argc == 3 ? fopen(argv[2], "r") : NULL;
+  FILE *f = NULL;
   EngineResult r = ENGINE_REFUSE;
   const char *msg = "cannot read";
   int good = 0, found = 1, i, rc = 0;
+  if (argc >= 2 && strcmp(argv[1], "member") == 0)
+    return gaveld_member_main(argc - 1, argv + 1);
+  f = argc == 3 ? fopen(argv[2], "r") : NULL;
   if (argc != 3) {
     fprintf(stderr, "usage: gaveld MODULE CASE\n");
     return 2;

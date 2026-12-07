@@ -232,8 +232,38 @@ pending). The next slice is S9: the Wasm module with the prelude.
   gate row refusal; `H3`/`H4` `preproc bad slot 0..2` tamper cases -> `22
   tamper`), rerun `5/5` KILLED (`28/32` combined; the 4 remaining survivors
   `G3, G4, H7, H8` are expected; the other 27 mutants were last run at s7).
-- The gate (S14b, 50 kept lines, `W/s14b/gate-s14b-s8-want.txt` `bb06209c`,
-  u7 close gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
+- S14c: `gaveld` member mode (`docs/WRK-PROTOCOL.md`, `docs/host/README.md`,
+  Q-S14c-1 to Q-S14c-10, closing `OI-18` and `OI-41`, keeping section 6 counts
+  at `10/13/2/6 = 31`): extracted zero-crypto macro-free
+  `host/wrk_common.{h,c}` (plus `wrk_zero`, LE helpers, exact hex parsers,
+  `call_open_verify`, `wrk_coin_permute`); added `host/wrk_net.{h,c}`
+  (isolated `_DARWIN_C_SOURCE`/`_POSIX_C_SOURCE`, `gaveld member` CLI,
+  `getentropy(32)` fail-closed exit `1`, test-only `--seed` and
+  `--baseot-fixture`, `i < j` TCP accept/dial with `127.0.0.1:0` +
+  `--ready-file`, 40-byte LE `GVWK` v1 framing for `HELLO` + 19 WRK messages,
+  `word_count <= 131072`, `poll()` timeout `late = 1` path, `KOS_U ->
+  KOS_CHI_SEED` and LA/Coin commit-before-open barriers, OI-18 output map,
+  volatile `wrk_zero` on all exit paths); 2-line `member` dispatch in
+  `host/gaveld.c` (replay byte-identical across 16 `test/gaveld/*` and 8
+  `test/demo/D1..D8` rows); refactored `test/wrktool.c` + `baseot-fixture`
+  subcommand (kat/suite/run byte-identical); checked-in real Chou-Orlandi Base
+  OT fixtures `test/gaveld-member/baseot-n{2,3,4}-p*.bin` + `seeds.txt`; C99
+  loopback harness `build/membertool` (`test/membertool.c`, `cc -std=c99 -O2
+  -Wall -Werror`, `make check-clang` 0 warnings) with 6 honest rows
+  (`n = 2, 3, 4`), 14 live-relay OI-18 fault rows (5 live `getentropy(32)` Base
+  OT slot-0 + 9 frame/barrier/MAC/commit), 3 CLI/fixture refusals, and `--full`
+  mode (`make check-member-full`: 4 honest full 128-bit Base OT TCP rows for
+  `n = 2, 3`, `gaveld member full: 4 honest, 0 mismatches`, u3 `522.26 s` wall
+  under load). Copy-tree mutants (u5, `W/s14c/u5/u5-results.tsv` `39b25dd2`,
+  20 single-site mutants across all 10 classes `(a)..(j)`, `CONTROL-PRE` /
+  `CONTROL-POST` PASS, `0` INVALID): `15/20` KILLED (`host/wrk_net.c` `11/13`,
+  `host/gaveld.c` `2/2`, `host/wrk_common.c` `2/5`), `5` SURVIVED (4
+  `UNOBSERVABLE`: `M11` `getentropy` error path, `M12` `wrk_zero`, `M17`
+  symmetric `wrk_coin_permute`, `M18` `call_open_verify` bit under `late = 1`;
+  1 `GAP`: `M04` `check_hello_hdr` magic check accepted per `Q-S14c-10 (a)`
+  since `M01` kills `validate_frame_hdr` magic check).
+- The gate (S14c, 51 kept lines, `W/s14c/gate-s14c-u4-want.txt` `72a9be77`,
+  u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
   lowered, 10 ir refusals, 3 ir lowerings, 4 notrap modules, 7 notrap bad
@@ -247,8 +277,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
   rows, 2 tfhe refusals, 1 tfhe io row, 8 tfhe sim circuits (12564 vectors,
   0 mismatches), 5 share checks with 0 mismatches, 16 bristol rows, 5
   bristol refusals, 1 bristol io row, 16 bristol sim circuits (11042
-  vectors, 0 mismatches), 1 wrk module (0 traps), 34 wrk kat rows with 0
-  mismatches, 9 honest and 22 tamper wrk suite cases with 0 mismatches, 47
+  vectors, 0 mismatches), 1 wrk module (0 traps), 36 wrk kat rows with 0
+  mismatches, 9 honest and 22 tamper wrk suite cases with 0 mismatches,
+  6 honest and 17 fault gaveld member cases with 0 mismatches, 47
   differential and 7
   golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
@@ -256,7 +287,7 @@ pending). The next slice is S9: the Wasm module with the prelude.
 
 ## Remaining M0 work
 
-1. S14c to S22: `gaveld` member mode, A1 to A7 and the close.
+1. S15 to S22: A1 to A7 and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -273,7 +304,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    `docs/TFHE-CIRCUIT.md`. S14 adds T4 circuit export, `langc bristol`,
    `build/bristoltool`, 16 goldens and `docs/BRISTOL-CIRCUIT.md`. S14b
    adds T4 part 2, `domain/wrk.lang`, `build/wrktool` and
-   `docs/WRK-PROTOCOL.md` (closing `OI-15` and `OI-31`). S14c comes next.
+   `docs/WRK-PROTOCOL.md` (closing `OI-15` and `OI-31`). S14c adds
+   `gaveld` member mode (`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`,
+   `build/membertool`, closing `OI-18` and `OI-41`). S15 comes next.
 
 ## Known limits
 
@@ -319,8 +352,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   each case file at 4096 records. A release record at the full
   141325-word span with long hex words would exceed `LINE_CAP` and give
   `- invalid malformed` (D5 has 57355 words and fits).
-- `gaveld` implements replay mode only. Member mode (TCP links, OS seed
-  and WRK rounds) is not built yet (S14c).
+- `gaveld` member mode (S14c, Q-S14c-1 to Q-S14c-10) speaks plaintext `GVWK`
+  v1 over TCP and relies on an external TLS proxy per member for channel
+  confidentiality and authentication (`M2`, Q-S1-9 (b)). In `test/gate.sh`, the
+  fast S14c block binds ephemeral loopback sockets (`127.0.0.1:0`, outside
+  sandbox) using checked-in real Base OT fixtures (`test/gaveld-member/`) plus
+  5 live `getentropy(32)` Base OT slot-0 fault rows; full 128-bit Base OT over
+  TCP runs under `make check-member-full`. The single u5 `GAP` survivor `M04`
+  (`host/wrk_net.c:852` `check_hello_hdr` magic check; `M01` kills the
+  identical check in `validate_frame_hdr`) is accepted per `Q-S14c-10 (a)`.
 - The kernel signature slot is `DaoOutcome`, not `Outcome` (OI-23).
 - `hsMsg`, `schnorrCheck` and `g16Verify` are sealed: on an open argument
   they do not unfold, so a law cannot look inside them (Q-S8a-9 (a)). The
@@ -366,7 +406,15 @@ pending). The next slice is S9: the Wasm module with the prelude.
   and the S14b u7 close gate took 1042.9 s of children CPU (831.9 s user +
   211.0 s sys, 1089.3 s wall, 1394608 KiB peak tree RSS, within 1080 s budget,
   CMP rc 0 against `W/s14b/gate-s14b-s8-want.txt` `bb06209c`, all 12 binaries
-  byte-identical).
+  byte-identical). At S14c, `Q-S14c-5 (a)` raises the full-gate children-CPU
+  budget from 1080 s to 1320 s (`77bf72c` baseline measured 1246.6 s CPU,
+  1420016 KiB peak tree RSS at launch load 6.78); the S14c u4 full gate (51
+  kept lines, `W/s14c/gate-s14c-u4-want.txt` `72a9be77`) took 1153.2 s of
+  children CPU (887.5 s user + 265.7 s sys, 1231.3 s wall, 1313488 KiB peak
+  tree RSS, within 1320 s budget, all 7 checked binaries byte-identical to u3;
+  standalone `build/membertool` took 24.23 s real / 29.15 s user + 1.62 s sys
+  in u3 under host load 21.94, and `make check-member-full` took 522.26 s
+  real / 1045.37 s user + 36.22 s sys under load 25.61 -> 16.40).
 - In S14 u3 tally scaling under `langc --kit bristol` (`t = 1, f = 0,
   ta = n / 2 + 1`, distinct `fe` keys), `n = 256` succeeded in 0.633 s CPU
   (574.0 MiB RSS, 1271 gates), while `n = 512` and `n = 1024` exited 1

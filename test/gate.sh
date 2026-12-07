@@ -1030,6 +1030,24 @@ else
   fi
   echo "$wsuite_line"
 fi
+# S14c (Q-S14c-8): gaveld member mode on TCP loopback. build/membertool starts
+# build/gaveld member processes on 127.0.0.1:0 with the Base OT fixtures of
+# test/gaveld-member/ and the wrk.wasm of the S14b block. The counts are
+# pinned (6 honest rows, 14 OI-18 relay fault rows, 3 CLI and fixture refusal
+# rows): a removed row, a stderr line or a nonzero exit is a FAIL.
+member_line="gaveld member: 0 honest, 0 fault, 1 mismatches"
+status=0
+build/membertool "$tmp/wrk.wasm" >"$tmp/member.out" 2>"$tmp/member.err" || status=$?
+case "$status:$(test -s "$tmp/member.err" && echo nonempty || echo empty):$(cat "$tmp/member.out")" in
+  '0:empty:gaveld member: 6 honest, 17 fault, 0 mismatches')
+    member_line="gaveld member: 6 honest, 17 fault, 0 mismatches"
+    ;;
+  *)
+    echo "FAIL gaveld member: exit $status: $(head -n 1 "$tmp/member.out" | cut -c1-120) $(head -n 1 "$tmp/member.err" | cut -c1-120)"
+    fail=$((fail + 1))
+    ;;
+esac
+echo "$member_line"
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

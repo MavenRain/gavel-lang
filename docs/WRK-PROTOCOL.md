@@ -12,8 +12,10 @@ corrupt members, abort possible per `OI-14`) over S14 Bristol Fashion circuits
 S14b closes `OI-15` (WRK cryptographic primitive selection) and `OI-31` (concrete
 WRK share types, while keeping `Sealed` untouched for T1 replay per
 `Q-S14b-5 (a)`). S14b executes the multi-party protocol over in-memory buffers
-through `build/wrktool` (`test/wrktool.c`); `gaveld` member mode over TCP links
-with `getentropy(32)` seeds (`OI-18`, `OI-41`) is slice S14c.
+through `build/wrktool` (`test/wrktool.c`); S14c adds `gaveld` member mode over
+TCP links (`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`, `host/gaveld.c`,
+`test/membertool.c`, Q-S14c-1 to Q-S14c-10) with `getentropy(32)` seeds,
+closing `OI-18` and `OI-41`.
 
 ## Architecture and R0 boundary
 
@@ -33,13 +35,14 @@ with `getentropy(32)` seeds (`OI-18`, `OI-41`) is slice S14c.
   declares `0` Wasm imports, `44` Wasm functions, `2` linear-memory pages
   (`128 KiB`, `min == max`), max `15,416` declared locals (`wrkBaseOtRecv`),
   and passes `build/notraptool` with `0` traps.
-- Zero crypto in the host (`Q-S14b-3 (a)`, `Q-S14b-6 (a)`): `test/wrktool.c`
-  links `host/engine.c` and `host/wasmread.c`, routes flat little-endian
-  64-bit slot-word messages between `n` isolated `Engine` instances, parses
-  Bristol Fashion circuits, and combines public broadcast bits (`e_all` in
-  `LaAND`, applied inside Wasm by `wrkABitXorConst`). No secret arithmetic or
-  cryptographic primitive runs in C, except an isolated test-only
-  `gf128_mul_ref` reference oracle called exclusively by `wrktool kat`.
+- Zero crypto in the host (`Q-S14b-3 (a)`, `Q-S14b-6 (a)`, `Q-S14c-4 (a)`):
+  shared zero-crypto, macro-free `host/wrk_common.{h,c}` provides slot
+  marshalling, Wasm wrappers, Bristol parsing, LE helpers, hex parsers,
+  `wrk_coin_permute`, and `wrk_zero`; `host/wrk_net.{h,c}` implements single-
+  member TCP transport (`gaveld member`) with zero crypto in C; and
+  `test/wrktool.c` links `host/wrk_common.c`, `host/engine.c`, and
+  `host/wasmread.c` for in-memory multi-party runs (keeping the isolated
+  test-only `gf128_mul_ref` reference oracle strictly in `test/wrktool.c`).
 
 ## Domain types and WrkCode error surface
 
@@ -322,23 +325,77 @@ Measured validation records:
   samples, `make maxrss_kb 1392224`), `0` `noir/*/target` leftovers, all 12
   `build/` binaries byte-identical before and after `make -B`.
 
-## Open items and S14c wire handoff
+## S14c `gaveld` member mode and wire protocol
+
+S14c (`Q-S14c-1` to `Q-S14c-10`) adds `gaveld member` (`host/gaveld.c`,
+`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`) driving `wrk.wasm` over TCP
+links (TLS supplied by an external proxy per `M2` / `Q-S1-9 (b)`):
+
+- **CLI and topology (`Q-S14c-1 (a)`)**: `build/gaveld member WRK_WASM CIRCUIT
+  --me ID --n N --sid HEX --peers LIST --in BITS [--listen HOST:PORT]
+  [--bucket B] [--timeout MS]
+  [--ready-file PATH] [--seed HEX] [--baseot-fixture FILE]`. Replay mode
+  (`argv[1] != "member"`) is byte-identical. For each pair `i < j`, party `i`
+  accepts and party `j` dials. Members with `ID < N - 1` must set
+  `--listen HOST:PORT`. Using `--listen 127.0.0.1:0` with `--ready-file`
+  writes the ephemeral bound address.
+- **Entropy (`Q-S14c-3 (a)`, `OI-41`, `M3`)**: default 32-byte OS seed from
+  `getentropy(32)` per run; fails closed (stderr + exit `1`, no fallback) on
+  error. `--seed HEX` and `--baseot-fixture FILE` (checked-in real Chou-Orlandi
+  `BOTF` v1 fixtures in `test/gaveld-member/` verified on `(me, n, sid, delta)`)
+  are test-only; production defaults to full real 128-bit Base OT over TCP.
+- **Framing and barriers (`Q-S14c-2 (a)`)**: 40-byte LE `GVWK` v1 header
+  (`magic = "GVWK"`, `version = 1`, `msg_type` in `HELLO` + 19 WRK types,
+  `16 B` `sid`, `phase`, `sender`, `receiver`, `flags = 0`, `seq`,
+  `word_count <= 131072`) + flat LE `u64` slot words (upper 32 bits zero).
+  Exchanges run under non-blocking `poll()`, enforcing `KOS_U -> KOS_CHI_SEED`
+  and LA/Coin commit-before-open barriers; timeout invokes `wrk.wasm` with
+  `late = 1`. Secret buffers are cleared by volatile `wrk_zero` on every exit
+  path. Platform feature macros (`_DARWIN_C_SOURCE`, `_POSIX_C_SOURCE`) are
+  isolated solely to `host/wrk_net.c`.
+- **OI-18 output and exit contract (`Q-S14c-1 (a)`, `Q-S14c-2 (a)`)**:
+  `ok <BITS>` (party `0`) / `ok` (party `> 0`) exit `0`; `invalid malformed
+  lost_link`, `invalid late timeout`, and `invalid malformed <detail>`
+  (`bad_frame`, `bad_hello`, `bad_params`, `bad_round`, `bad_message`,
+  `bad_mac`, `bad_commit`) exit `0`; local/engine/fixture/entropy fault exits
+  `1` (stderr); CLI usage exits `2` (stderr).
+- **S14c validation (u3, u4, u5)**:
+  - `build/membertool` (`test/membertool.c`, `Q-S14c-8 (a)`): `test/gate.sh`
+    adds 1 kept line (`gaveld member: 6 honest, 17 fault, 0 mismatches`; 51
+    total kept lines, want `W/s14c/gate-s14c-u4-want.txt` `72a9be77`): 6 honest
+    loopback cases (`n = 2, 3, 4`), 14 live-relay OI-18 faults (5 live
+    `getentropy(32)` Base OT slot-0 + 9 frame/barrier/MAC/commit), and 3
+    CLI/fixture refusals.
+  - `make check-member-full` (u3): 4 full 128-bit Base OT TCP runs with live
+    `getentropy(32)` (`n = 2` `small2-fp`, `auction-fp`; `n = 3` `small2-fp`,
+    `tally-frozen`), `gaveld member full: 4 honest, 0 mismatches` (`522.26 s`
+    wall under load).
+  - Full u4 gate GREEN (`make -B check`, `Q-S14c-5 (a)` `1320 s` budget):
+    `EXIT 0`, `guard none`, 51 kept lines, `1153.2 s` children CPU (`887.5 u +
+    265.7 s`, within `1320 s` budget), `1231.3 s` wall, `1313488 KiB`
+    (`1.25 GiB`) peak tree RSS, all 7 binary pins byte-identical to u3.
+  - Copy-tree mutants (u5, `W/s14c/u5/u5-results.tsv` `39b25dd2`, 20 mutants
+    across classes `(a)..(j)`, `CONTROL-PRE`/`CONTROL-POST` PASS, `0` INVALID):
+    `15/20` KILLED (`host/wrk_net.c` `11/13`, `host/gaveld.c` `2/2`,
+    `host/wrk_common.c` `2/5`), `5` SURVIVED (4 `UNOBSERVABLE`: `M11`
+    `getentropy` error path, `M12` `wrk_zero`, `M17` symmetric
+    `wrk_coin_permute`, `M18` `call_open_verify` bit under `late = 1`; 1 `GAP`:
+    `M04` `check_hello_hdr` magic check accepted per `Q-S14c-10 (a)` since
+    `M01` kills `validate_frame_hdr` magic check).
+
+## Open items
 
 - `OI-15`: CLOSED at S14b (Base OT, KOS15 COT, Keccak-256 garbling/TCCR/commit,
   ChaCha20 PRF pinned above).
 - `OI-31`: CLOSED at S14b (concrete WRK share types added in
   `domain/domain.lang` and `domain/wrk.lang`; `Sealed` remains untouched for T1
   replay per `Q-S14b-5 (a)`).
-- `OI-41`: UPDATED at S14b (`wrk.wasm` takes an explicit 32-byte `Seed` slot
-  input with zero Wasm imports; `build/wrktool` supplies deterministic test
-  seeds by default or `--seed HEX`; S14c `gaveld` member mode supplies
-  `getentropy(32)` for real runs).
-- `OI-18`: remains open for S14c (`gaveld` member mode over TCP links with TLS
-  by a proxy; every message passed in-memory by `test/wrktool.c` is a fixed-size
-  array of little-endian 64-bit slot words matching the exact `wrk.wasm` slot
-  layout so `gaveld` can frame those arrays directly with zero crypto in C).
+- `OI-18`: CLOSED at S14c (`gaveld member` OI-18 output map and exit contract
+  pinned above, Q-S14c-1 (a), Q-S14c-2 (a)).
+- `OI-41`: CLOSED at S14c (`gaveld member` reads 32-byte OS seed from
+  `getentropy(32)` per run and fails closed on error, Q-S14c-3 (a), M3).
 - `OI-39`, `OI-47`, `OI-48`: remain open (`OI-48` updated with S14b u3 `langc`
   RSS and `n = 256` tally measurements).
-- `M1`: remains `ASSUMED` (`docs/PLAN.md` section 6 counts stay at
-  `10 DISCHARGED / 13 ASSUMED / 2 AT TARGET / 6 EXTERNAL = 31 total`,
-  `Q-S14b-5 (a)`).
+- `M1`, `M3`: remain `ASSUMED`; `M2`: remains `EXTERNAL` (`docs/PLAN.md`
+  section 6 counts stay at `10 DISCHARGED / 13 ASSUMED / 2 AT TARGET / 6
+  EXTERNAL = 31 total`, `Q-S14c-7 (a)`).

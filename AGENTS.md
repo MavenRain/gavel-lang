@@ -4,6 +4,50 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S14c
+
+- S14c adds `gaveld` member mode (`docs/WRK-PROTOCOL.md`, `docs/host/README.md`,
+  Q-S14c-1 to Q-S14c-10, closing `OI-18` and `OI-41`):
+  - Shared zero-crypto, macro-free `host/wrk_common.{h,c}` (extracted from
+    `test/wrktool.c`, adding `wrk_zero`, LE helpers, exact hex parsers,
+    `call_open_verify`, `wrk_coin_permute`) and `host/wrk_net.{h,c}` (isolated
+    `_DARWIN_C_SOURCE`/`_POSIX_C_SOURCE`, `gaveld member` CLI, `getentropy(32)`
+    fail-closed exit `1` + test-only `--seed` and `--baseot-fixture`, `i < j`
+    TCP accept/dial with `127.0.0.1:0` + `--ready-file`, 40-byte LE `GVWK` v1
+    framing for `HELLO` + 19 WRK message types, `word_count <= 131072`,
+    `poll()` timeout `late = 1` path, `KOS_U -> KOS_CHI_SEED` and LA/Coin
+    commit-before-open barriers, OI-18 output map, volatile `wrk_zero` on all
+    exit paths).
+  - 2-line `member` dispatch in `host/gaveld.c` (replay mode byte-identical
+    across all 16 `test/gaveld/*` and 8 `test/demo/D1..D8` rows); refactored
+    `test/wrktool.c` + `baseot-fixture` subcommand (kat/suite/run
+    byte-identical); checked-in real Chou-Orlandi Base OT fixtures in
+    `test/gaveld-member/`; C99 loopback harness `build/membertool`
+    (`test/membertool.c`, `cc -std=c99 -O2 -Wall -Werror`, `make check-clang`
+    0 warnings) plus `make check-member-full` for 4 real full 128-bit Base OT
+    TCP runs (`n = 2, 3`, live `getentropy(32)`).
+- Gate, standalone, and mutation validation:
+  - `test/gate.sh` adds 1 S14c kept line (`gaveld member: 6 honest, 17 fault,
+    0 mismatches`; 51 total kept lines, want `W/s14c/gate-s14c-u4-want.txt`
+    `72a9be77`). Standalone u3 `make check-member-full`: `gaveld member full:
+    4 honest, 0 mismatches` (`522.26 s` wall under load).
+  - Full u4 gate GREEN (`make -B check`, `Q-S14c-5 (a)` `1320 s` budget):
+    `EXIT 0`, `guard none`, 51 kept lines, 0 failures, 0 warnings, `1153.2 s`
+    children CPU (`887.5 u + 265.7 s`, within `1320 s` budget), `1231.3 s`
+    wall, `1313488 KiB` (`1.25 GiB`) peak tree RSS, all 7 checked binaries
+    byte-identical to u3.
+  - S14c u5 copy-tree mutants (20 single-site mutants across all 10 classes
+    `(a)..(j)`, `W/s14c/u5/u5-results.tsv` `39b25dd2`, `CONTROL-PRE` /
+    `CONTROL-POST` PASS, `0` INVALID): `15/20` KILLED (`host/wrk_net.c`
+    `11/13`, `host/gaveld.c` `2/2`, `host/wrk_common.c` `2/5`), `5` SURVIVED
+    (4 `UNOBSERVABLE`: `M11`, `M12`, `M17`, `M18`; 1 `GAP`: `M04`
+    `check_hello_hdr` magic check accepted per `Q-S14c-10 (a)` since `M01`
+    kills `validate_frame_hdr` magic check).
+- Open items: `OI-18` and `OI-41` CLOSED; `OI-39`, `OI-47`, `OI-48` kept open;
+  PLAN section 6 counts unchanged at `10/13/2/6 = 31` (`Q-S14c-7 (a)`).
+- Next is S15: A1 canonical forms and `langc fmt`. `docs/PLAN.md` section 12
+  has the rows S9b to S14c. The rest of the state is as at S14b, below.
+
 ## State at S14b
 
 - S14b adds T4 part 2, the in-module WRK authenticated garbling party program
@@ -387,8 +431,8 @@ Four C programs (`langc` built by TinyCC; `gaveld` built by `$(CC) -O2`,
 - `langc`: the compiler.
 - `langc mcp`: the authoring MCP server over stdio (planned, S17).
 - `langc serve`: the same tools over HTTP behind x402 (planned, S18).
-- `gaveld`: the T1 host that runs a compiled module (replay mode built at
-  S10; member mode planned, S14c).
+- `gaveld`: the T1/T4 host that runs a compiled module (replay mode built at
+  S10; WRK member mode built at S14c).
 
 ## Rules for changes
 

@@ -47,23 +47,29 @@ From the root of this repository:
 make build
 make check
 make check-clang
+make check-member-full
 ```
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
 `build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
 JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`,
 `build/bristoltool` and the front, path, notrap and crypto tools with
-`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool`, `build/gaveld`
-and `build/wrktool` with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
-(Q-S10-9 (a), Q-S14b-6 (a)). The domain is part of `build/langc`.
+`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool`, `build/gaveld`,
+`build/wrktool` and `build/membertool` with
+`cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
+(Q-S10-9 (a), Q-S14b-6 (a), Q-S14c-8 (a)). The domain is part of `build/langc`.
 `check-clang` checks all C sources (with `-Ihost` for `langc`, `jsontool`,
-`tfhetool`, the engine, `gaveld`, `bristoltool` and `wrktool`) with
-`cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
+`tfhetool`, the engine, `gaveld`, `bristoltool`, `wrktool` and `membertool`)
+with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
+`check-member-full` compiles `domain/wrk.lang` and runs `build/membertool --full`
+for 4 full 128-bit Chou-Orlandi Base OT TCP loopback runs (`n = 2, 3`, live
+`getentropy(32)`, Q-S14c-5 (a)).
 The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
 the `PATH`.
 `PIN` records the tool versions of the last GREEN gate.
-The build and the gate need no network access.
+The build and the gate need no external network access (the S14c member block
+binds ephemeral TCP loopback sockets on `127.0.0.1:0`).
 
 ## Source language
 
@@ -296,12 +302,14 @@ how to replace the sample domain.
 
 ## gaveld
 
-`build/gaveld` (`host/gaveld.c`) is the T1 host in replay mode (S10,
-Q-S10-3 (a), Q-S10-8 (a), Q-S10-13 (a), Q-S10-18 (a)). Member mode is not
-built yet (S14c). It holds no secret, has no crypto code and passes a
-`NULL` host import binding to the own C99 Wasm engine (`host/engine.c`).
+`build/gaveld` (`host/gaveld.c`, `host/wrk_common.c`, `host/wrk_net.c`) is
+the host binary with two modes: T1 replay mode (S10, Q-S10-3 (a), Q-S10-8 (a),
+Q-S10-13 (a), Q-S10-18 (a), when `argv[1] != "member"`) and WRK member mode
+(S14c, Q-S14c-1 to Q-S14c-10, when `argv[1] == "member"`). Both modes hold
+zero crypto code in C and pass a `NULL` host import binding to the own C99
+Wasm engine (`host/engine.c`). Replay mode holds no secret.
 
-Usage:
+Replay usage:
 
 ```sh
 build/gaveld MODULE CASE
@@ -365,25 +373,66 @@ A `release` record at the full 141325-word span with long hex words would
 exceed `LINE_CAP` (2 MiB) and parse as malformed; D5 uses 57355 words and
 fits.
 
+### Member mode (S14c)
+
+Member usage (Q-S14c-1 (a), Q-S14c-2 (a), Q-S14c-3 (a), Q-S14c-5 (a)):
+
+```sh
+build/gaveld member WRK_WASM CIRCUIT --me ID --n N --sid HEX --peers LIST \
+  --in BITS [--listen HOST:PORT] [--bucket B] [--timeout MS] [--ready-file PATH] \
+  [--seed HEX] [--baseot-fixture FILE]
+```
+
+- `WRK_WASM` is `domain/wrk.lang` compiled with `langc --kit build`. `CIRCUIT`
+  is an S14 Bristol Fashion circuit (`nout == 1`).
+- `--me ID` (`0 <= ID < N`, `2 <= N <= 8`), `--sid HEX` (32 hex chars, 16 B),
+  `--peers LIST` (`N` comma-separated `host:port` endpoints; TLS is supplied by
+  an external proxy per M2 / Q-S1-9 (b)), and `--in BITS` (exact bitstring of
+  this member's owned inputs).
+- For each pair `i < j`, party `i` accepts and party `j` dials. Members with
+  `ID < N - 1` must set `--listen HOST:PORT`. Binding port `0` (such as
+  `127.0.0.1:0`) with `--ready-file PATH` writes the actual bound `host:port`
+  once listening.
+- Entropy (`OI-41`, `M3`): by default each run reads 32 bytes from OS
+  `getentropy(32)` and fails closed (stderr + exit `1`, no fallback) on error.
+  `--seed HEX` (64 hex chars) and `--baseot-fixture FILE` (checked-in real Base
+  OT fixture verified on `(me, n, sid, delta)`) are test-only overrides;
+  production runs execute full real 128-bit Chou-Orlandi Base OT over TCP.
+- Framing (`GVWK` v1): 40-byte LE header (`magic = "GVWK"`, `version = 1`,
+  `msg_type` in `HELLO` + 19 WRK message types, `16 B` `sid`, `phase`,
+  `sender`, `receiver`, `flags = 0`, `seq`, `word_count <= 131072`) followed by
+  `word_count` flat LE `u64` slot words (upper 32 bits zero). Exchanges run via
+  non-blocking `poll()` with strict `KOS_U -> KOS_CHI_SEED` and LA/Coin
+  commit-before-open barriers; a `poll()` timeout calls `wrk.wasm` with
+  `late = 1`. All secret buffers are cleared via volatile `wrk_zero` on every
+  exit path.
+- Output and exit codes (`OI-18`): party `0` prints `ok <BITS>` and party
+  `> 0` prints `ok` on success (exit `0`); protocol/network faults print
+  `invalid malformed lost_link`, `invalid late timeout`, or
+  `invalid malformed <detail>` (`bad_frame`, `bad_hello`, `bad_params`,
+  `bad_round`, `bad_message`, `bad_mac`, `bad_commit`) on stdout and exit `0`
+  (matching replay R0). Local load, fixture, engine, or `getentropy(32)` errors
+  write stderr and exit `1`; CLI usage errors write stderr and exit `2`.
+
 ## wrktool
 
-`build/wrktool` (`test/wrktool.c`, linking `host/engine.c` and
-`host/wasmread.c`, compiled with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`,
-S14b `Q-S14b-6 (a)`) is the in-memory multi-party verifier for the dedicated
-WRK module `domain/wrk.lang` (`docs/WRK-PROTOCOL.md`). It holds zero crypto
-code in C (except an isolated test-only `gf128_mul_ref` reference oracle used
-only in `kat` mode) and drives `n` isolated `Engine` instances (`2 <= n <= 8`)
-over fixed-size slot-word message buffers matching the wire layout planned for
-S14c `gaveld` member mode.
+`build/wrktool` (`test/wrktool.c`, linking `host/wrk_common.c`, `host/engine.c`
+and `host/wasmread.c`, compiled with `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`,
+S14b `Q-S14b-6 (a)`, S14c `Q-S14c-4 (a)`) is the in-memory multi-party verifier
+for the dedicated WRK module `domain/wrk.lang` (`docs/WRK-PROTOCOL.md`). It
+holds zero crypto code in C (except an isolated test-only `gf128_mul_ref`
+reference oracle used only in `kat` mode) and drives `n` isolated `Engine`
+instances (`2 <= n <= 8`) over fixed-size slot-word message buffers matching
+the wire layout of S14c `gaveld` member mode.
 
 Subcommands (exit `0` on pass, `1` on usage, malformed input, mismatch, or
 engine error):
 
 - `build/wrktool kat WRK_WASM`: checks `wrkGf128Mul`, `wrkTranspose32`, and 8
-  sampled Chou-Orlandi Base OTs (with slot 0 keys pinned as a regression
-  golden) plus 3 bad-point `wrkBadMessage` refusals. It also checks the 128 OT
-  padding coefficients and allocation-size validation (`wrk kat: 31 checked,
-  0 mismatches`).
+  real Chou-Orlandi Base OTs at 8 slot indices (with slot 0 keys pinned as a
+  regression golden) plus 3 bad-point `wrkBadMessage` refusals. It also checks
+  the 128 OT padding coefficients and allocation-size validation (`wrk kat: 31
+  checked, 0 mismatches`).
 - `build/wrktool run WRK_WASM CIRCUIT --n N [--bucket B] [--baseot full|sample] [--seed HEX] [--timing] --in BITSTR`:
   strictly parses the S14 Bristol Fashion circuit (`nout == 1`, topological
   DAG, no trailing tokens) and `--in` bitstring before loading `WRK_WASM`,
@@ -396,6 +445,27 @@ engine error):
   `small2-sp`, `n = 2, 3, 4`, `B = 3`) against clear auction/tally semantics
   and 22 malicious tamper/error cases across all 5 WRK stages (`wrk suite: 9
   honest, 22 tamper, 0 mismatches`).
+- `build/wrktool baseot-fixture WRK_WASM --n N --sid HEX --seeds S0,S1,... --out-prefix PREFIX`:
+  generates real 128-bit Chou-Orlandi Base OT fixture files (`BOTF` v1) bound
+  to `(me, n, sid, delta)` for fast S14c loopback gate runs (Q-S14c-5 (a)).
+
+## membertool
+
+`build/membertool` (`test/membertool.c`, linking `host/wrk_common.c`,
+`host/engine.c` and `host/wasmread.c`, compiled with
+`cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`, S14c `Q-S14c-8 (a)`) is the C99
+TCP loopback harness for `build/gaveld member`:
+
+- `build/membertool WRK_WASM [--dir DIR]`: runs 6 honest multi-party TCP
+  loopback cases (`n = 2, 3, 4` using checked-in fixtures in
+  `test/gaveld-member/`), 14 live-relay OI-18 fault cases (5 live
+  `getentropy(32)` Base OT slot-0 faults plus 9 frame/barrier/MAC/commit
+  faults), and 3 CLI/fixture refusal cases (`gaveld member: 6 honest, 17 fault,
+  0 mismatches`).
+- `build/membertool WRK_WASM --full [--dir DIR]` (run by `make check-member-full`):
+  runs 4 honest full 128-bit Chou-Orlandi Base OT TCP loopback cases (`n = 2`
+  `small2-fp`, `auction-fp`; `n = 3` `small2-fp`, `tally-frozen`) with live OS
+  `getentropy(32)` and no fixtures (`gaveld member full: 4 honest, 0 mismatches`).
 
 ## Gate
 
@@ -403,7 +473,8 @@ engine error):
 `test/review.sh`, `build/fronttool` and `build/pathtool`). The table
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
 lines, the S11 report lines, the S12 Noir lines, the S13 TFHE/share
-lines, the S14 Bristol lines and the S14b WRK lines. `docs/STATUS.md` (Implemented) gives all counts of today:
+lines, the S14 Bristol lines, the S14b WRK lines and the S14c `gaveld` member
+line. `docs/STATUS.md` (Implemented) gives all counts of today:
 
 | Line | What the gate does |
 |---|---|
@@ -446,6 +517,7 @@ lines, the S14 Bristol lines and the S14b WRK lines. `docs/STATUS.md` (Implement
 | `wrk build: 1 module, 0 traps` | `langc --kit build domain/wrk.lang` emits `wrk.wasm` (`0` imports) and `build/notraptool` verifies `0` traps |
 | `wrk kat: 36 checked, 0 mismatches` | 31 checks from `build/wrktool kat` plus 5 differential `langc --kit eval` vs `build/enginetool` rows (including pinned `wrkOpenVerify` ok and bad-MAC rows) |
 | `wrk suite: 9 honest, 22 tamper, 0 mismatches` | `build/wrktool suite` runs 9 honest multi-party auction/tally cases and 22 tamper/error checks across all 5 WRK stages, plus 2 malformed Bristol circuit refusals (header and 2-output gate row) |
+| `gaveld member: 6 honest, 17 fault, 0 mismatches` | `build/membertool` runs 6 honest TCP loopback cases (`n = 2, 3, 4`), 14 live-relay OI-18 fault cases (5 live `getentropy(32)` Base OT slot-0 + 9 frame/barrier/MAC/commit), and 3 CLI/fixture refusals against `build/gaveld member` |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
