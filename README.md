@@ -56,6 +56,8 @@ The rest of the crypto layers and the targets do not exist yet.
   for `langc check --json` (A2, S16).
 - `docs/MCP.md`: the stdio JSON-RPC 2.0 MCP server (`langc mcp`) and authoring
   CLI verbs `explain`, `list-base` and `show-law` (A4, S17).
+- `docs/SERVE.md`: the HTTP/1.1 authoring server (`langc serve`), routes,
+  x402 v2 payment flow, loopback facilitator client and count log (S18).
 - `test/crypto/crypto.lang` and `build/cryptotool`: the C oracle for the Word
   and field ops (`src/crypto` is from quorum-lang 8d1a113). `test/gate.sh`
   evaluates its 581 rows. `test/crypto/chacha.lang` has the ChaCha20 rows and

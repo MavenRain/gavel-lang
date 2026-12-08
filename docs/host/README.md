@@ -158,12 +158,22 @@ build/langc mcp
 - `mcp` runs the stdio JSON-RPC 2.0 NDJSON MCP server (`docs/MCP.md`, protocol
   pin `2025-11-25`, 5 tools `check`, `fmt`, `explain`, `list-base`,
   `show-law`, RFC 8785 JCS lines, `SIGPIPE` ignored).
+- `serve` runs the paid HTTP/1.1 authoring server (`docs/SERVE.md`, S18,
+  `GET /health`, stateless `POST /mcp` pinned to `2025-11-25` with `Origin`
+  and `MCP-Protocol-Version` checks, `POST /v1/tools/{check,fmt,explain,list-base,show-law}`,
+  x402 v2 `exact` at `$0.01` = `10000` atomic USDC, loopback `http://`
+  facilitator client with zero external dependencies, `allow_path = 0`,
+  optional 7-column 6-state `--count-log` TSV; `--kit serve` is refused with
+  `USAGE` exit 2).
 
-The exit status is 0 for success (including `mcp` stdin EOF), 1 for a refused
+The exit status is 0 for success (including `mcp` stdin EOF, and `serve` on
+`SIGTERM`, `SIGINT`, or `--max-requests`), 1 for a refused
 program, a non-canonical `fmt --check` input, or a failed write on `report`,
 `noir`, `tfhe` or `bristol`, and 2 for a usage error (including unknown
-`explain` code or `show-law` id), input IO, OOM, `SIGPIPE`/write/read error on
-`mcp`, `fmt` write error, `check --json` write error, or write error on
+`explain` code, unknown `show-law` id, `--kit serve`, or missing/invalid
+`serve` flags), input IO, OOM, `SIGPIPE`/write/read error on
+`mcp`, `serve` listen/poll/count-log `IO` error, `fmt` write error,
+`check --json` write error, or write error on
 `explain`, `list-base` or `show-law`. A diagnostic on stderr has the form
 `langc: CODE: DEF: message` (except `fmt --check`, which prints
 `PROG:LINE: not canonical`, `check --json` exit 1, which writes the
@@ -620,6 +630,13 @@ authoring CLI lines. `docs/STATUS.md`
 | `explain codes: 71 checked` | `langc explain CODE` returns `CODE: ...` for all 71 codes in `src/front/codes.c` and exits 2 (`USAGE`) on `NO_SUCH_CODE` |
 | `law rows: 31 checked` | all 31 `langc show-law` rows match unique rows of `docs/PLAN.md` section 6, all 10 `DISCHARGED` proof declarations exist at their reported `domain/domain.lang` lines, and `ZZ` exits 2 (`USAGE`) |
 | `base names: 31 checked` | all 31 `langc list-base` rows match `docs/PLAN.md` sections 4.1 (21 types) and 4.2 (10 ops) and exist at their reported `domain/domain.lang` lines |
+| `serve unit: 7 passed` | `build/servetool --unit` checks Base64, JSON normalizer, HTTP parser, config checks, count log, x402 wire and `allow_path` 0 |
+| `serve startup: 7 of 7` | `build/servetool --startup` checks missing pay-to/facilitator/network, invalid flags and `--kit serve`, env fallback and `--max-requests`, CAIP-2 and `SIGTERM`, and count-log open fail |
+| `serve routes: 11 of 11` | `build/servetool --routes` checks `/health`, unpaid 402s, bad args and `path` 400, paid 5 tool routes, exit-1 settled, exit-2 not settled, and `/mcp` `tools/call` (`path` `-32602`, 402, 200, exit-1, exit-2) |
+| `serve http: 6 passed` | `build/servetool --http` checks `/health` and `/mcp` discovery, 202 notifications, `MCP-Protocol-Version` 400, `Origin` 403, 405 + `Allow`, and pretty JSON and exact body max bounds |
+| `serve x402: 7 passed` | `build/servetool --x402` checks `D-S18-5` pre-checks with 0 stub calls, `/verify` refusals, `/settle` refusal, replay refusal, 60 KB settle header and sanitized `<= 63` byte reasons |
+| `serve count log: 1 of 1` | `build/servetool --count-log` checks all 6 states, 7-column TSV, monotonic `seq` and no PII |
+| `serve negatives: 8 of 8` | `build/servetool --negatives` checks unreachable facilitator, HTTP 500, chunked `Transfer-Encoding`, bad JSON, contract error, empty EOF, settle 500/missing `transaction`, and in-process exit 2 not settled |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

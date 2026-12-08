@@ -11,8 +11,11 @@ TARGET = src/wasm.c
 # The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
 # (a copy of permit-lang). src/front/report.c writes the report lines.
 JSON = src/jsonout.c host/jsonin.c host/jcs.c
+B64 = src/b64.c
+X402 = src/x402.c
+SERVE = src/serve.c
 REPORT = src/front/report.c src/front/checkjson.c src/front/noir.c src/front/tfhe.c src/front/bristol.c $(JSON)
-SRC = src/main.c src/mcp.c $(FRONT) $(TARGET) $(REPORT)
+SRC = src/main.c src/mcp.c $(B64) $(X402) $(SERVE) $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 NOTRAP_TOOL = test/notraptool.c
@@ -23,6 +26,9 @@ GAVELD = host/gaveld.c host/wrk_common.c host/wrk_net.c host/engine.c host/wasmr
 REPORT_TOOL = test/reporttool.c
 # The langc mcp row and write-error checks (S17).
 MCP_TOOL = test/mcptool.c
+# The langc serve offline stub facilitator and check runner (S18).
+X402_STUB = test/x402stub.c host/jsonin.c src/front/base.c src/crypto/keccak.c
+SERVE_TOOL = test/servetool.c $(SERVE) src/mcp.c $(B64) $(X402) $(JSON) src/front/base.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
@@ -36,7 +42,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang check-member-full clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -97,6 +103,14 @@ build/mcptool: $(MCP_TOOL)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/mcptool $(MCP_TOOL)
 
+build/x402stub: $(X402_STUB) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ihost -o build/x402stub $(X402_STUB)
+
+build/servetool: $(SERVE_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ihost -o build/servetool $(SERVE_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -112,8 +126,10 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(WRK_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(MEMBER_TOOL)
 	$(CC) $(CLANG_FLAGS) $(MCP_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(X402_STUB)
+	$(CC) $(CLANG_FLAGS) -Ihost $(SERVE_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

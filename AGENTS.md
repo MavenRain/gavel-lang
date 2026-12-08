@@ -4,6 +4,64 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S18
+
+- S18 adds offline `langc serve` (`docs/SERVE.md`, `Q-S18-1..12 (a)`,
+  `Q-S18-8 (a)` 2026-12-08, `D-S18-1..10`), ported from `rampart-lang`
+  `a14f8ef` with gavel-specific `/mcp` header checks (`D-S18-9`), `USAGE`/`IO`
+  startup diagnostics (`D-S18-7`) and zero external dependencies (`Q-S18-1 (a)`,
+  NO libcurl):
+  - `src/b64.{h,c}` (strict RFC 4648 Base64); `src/x402.{h,c}` (x402 v2
+    `exact` wire layer, `base`/`eip155:8453` and `base-sepolia`/`eip155:84532`,
+    `$0.01` = `10000` atomic USDC for all 5 tools, local `D-S18-5` pre-check,
+    plain HTTP/1.1 POSIX TCP facilitator client restricted to loopback
+    `127.0.0.1`/`localhost` with 30 s call deadline and 64 KiB reply cap,
+    63-byte sanitized refusal reasons); `src/mcp.{h,c}` (`McpConfig.allow_path`
+    + exported `mcp_handle`, stdio `langc mcp` unchanged and byte-equal under
+    `Q-S18-4 (a)`); `src/serve.{h,c}` (HTTP/1.1 subset, `GET /health` version
+    `"S18"`, stateless `POST /mcp` with `Origin` 403 and `MCP-Protocol-Version`
+    400 checks and HTTP 402 payment flow without `_meta`, `POST /v1/tools/*`,
+    `--pay-to`/`GAVEL_PAY_TO`, `--facilitator`/`GAVEL_FACILITATOR_URL`,
+    `--network`/`GAVEL_NETWORK` with no defaults, `--bind`, `--port`,
+    `--public-url`, `--count-log` 7-column 6-state TSV with no PII,
+    `--max-requests`); `CMD_SERVE` in `src/main.c` (`CHECK_GUEST`, `--kit serve`
+    refused with `USAGE` exit 2); `Makefile` (`serve.c`, `x402.c`, `b64.c` in
+    `SRC`, `build/x402stub` and `build/servetool` in `check` deps and
+    `check-clang`).
+  - `test/x402stub.c` and `test/servetool.c` (8 modes, loopback `127.0.0.1`
+    port 0, no shell); `test/gate.sh` adds the S18 block (7 kept lines:
+    `serve unit: 7 passed`, `serve startup: 7 of 7`, `serve routes: 11 of 11`,
+    `serve http: 6 passed`, `serve x402: 7 passed`, `serve count log: 1 of 1`,
+    `serve negatives: 8 of 8`; solo S18 block CPU `0.56 s`, `< 5 s` target).
+- Baseline and mutation validation:
+  - `806ca5c` baseline gate (`D-S17-9`): `EXIT 0`, `guard none`, `0 B` mkerr,
+    69 kept lines identical to `W/s17/gate-s17-u4-want.txt` (`052fabca`),
+    `1128.8 s` children CPU (`887.5 u + 241.3 s`, within `1320 s` budget),
+    `1208.9 s` wall, `1578832 KiB` peak tree RSS (`4160` samples).
+  - Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard):
+    `EXIT 0`, `guard none`, `0 B` mkerr, 76 kept lines
+    (`W/s18/gate-s18-u4-want.txt` `1e570ed4`; 69 non-serve lines byte-equal
+    to `W/s17/gate-s17-u4-want.txt` `052fabca`, 7 serve lines in
+    `W/s18/u4-gate-want.txt` `5896b212`), 0 failures, 0 warnings
+    (`make check-clang` rc 0), `1070.3 s` children CPU (`859.0 u + 211.3 s`,
+    within `1320 s` budget), `1102.6 s` wall, `1388608 KiB` (`1.32 GiB`)
+    peak tree RSS (`3878` samples), `build/langc` `a670a8c5`,
+    `build/servetool` `c739e933`, `build/x402stub` `d9e34377`
+    (`W/s18/u4-bins.sha1`).
+  - S18 u5 hand mutants (`W/s18/u5-mutants.md`, `W/s18/u5-run.json` `e9740ff1`,
+    12 design mutants across 14 rows): `12/12` design mutants KILLED by a
+    `serve ` kept line, all 14 reverts clean, clean pre/post controls; extra
+    variant 4b (`src/serve.c:594`) survived (requires memstream `fclose`
+    failure at `src/mcp.c:353`, not measured by fault injection).
+- Open items: `OI-1` closed (x402 v2), `OI-12` closed for offline serve (no
+  defaults, exit 2), `OI-19` scoped to S18b `make check-testnet`; `OI-39`,
+  `OI-47`, `OI-48` and MCP `2026-07-28` remain OPEN. Open points recorded in
+  `docs/SERVE.md`.
+- Next is S18b: live Base Sepolia `make check-testnet` (fail-closed) and the
+  offline `absent input` row (`Q-S18-10 (a)`, `Q-S18-11 (a)`). `docs/PLAN.md`
+  section 12 has rows S9b to S18 and S18b. The rest of the state is as at S17,
+  below.
+
 ## State at S17
 
 - S17 adds A4 `langc [--kit] mcp` and authoring CLI verbs (`docs/MCP.md`,
@@ -576,13 +634,15 @@ authority with no auction.
 
 Four C entry points (`langc`, `langc mcp`, `langc serve` built by TinyCC;
 `gaveld` built by `$(CC) -O2`, `docs/PLAN.md` section 8.3, Q-S10-9 (a),
-Q-S17-1 (a)):
+Q-S17-1 (a), Q-S18-1 (a)):
 
 - `langc`: the compiler (including `langc fmt`, S15; `langc check --json`,
   S16; `langc explain`, `list-base`, `show-law`, S17).
 - `langc mcp`: the authoring MCP server over stdio, built into `build/langc`
   as a subcommand (`docs/MCP.md`, S17).
-- `langc serve`: the same tools over HTTP behind x402 (planned, S18).
+- `langc serve`: the same five tools over HTTP (`/v1/tools/<tool>`, `/mcp`,
+  `/health`) behind x402 v2, built into `build/langc` as a subcommand with
+  zero external dependencies (`docs/SERVE.md`, S18).
 - `gaveld`: the T1/T4 host that runs a compiled module (replay mode built at
   S10; WRK member mode built at S14c).
 

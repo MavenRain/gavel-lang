@@ -40,8 +40,11 @@ over stdio in NDJSON form, built into `build/langc` by TinyCC (`src/mcp.h`,
 
 ## Framing and memory limits
 
-- Transport: NDJSON over stdin and stdout. One JSON-RPC message per input line,
-  one reply line per request (notifications produce no output).
+- Transport: NDJSON over stdin and stdout (`langc [--kit] mcp`, `allow_path = 1`).
+  One JSON-RPC message per input line, one reply line per request
+  (notifications produce no output). `langc serve` (`docs/SERVE.md`, S18)
+  reuses `mcp_handle` with `allow_path = 0` over stateless HTTP `POST /mcp`
+  (omitting `path` from `tools/list` and refusing `path` with `-32602`).
 - Canonical output (Q-S17-4 (a)): every reply line goes through `out_line`
   (`src/jsonout.c`), which re-parses the JSON text (`host/jsonin.c`), writes
   RFC 8785 (JCS) canonical JSON with sorted object keys (`host/jcs.c`), appends
@@ -309,9 +312,10 @@ Checked against `modelcontextprotocol.io` on 2026-12-07:
   missing field from an earlier-protocol server as `"complete"`).
 - SEP-2549 requires `ttlMs` and `cacheScope` on `tools/list` results.
 
-Per ruling `Q-S17-1 (a)`, S17 keeps the protocol pin at `"2025-11-25"`. Moving
-to `2026-07-28` (or dual-version support) is tracked as an open item for a
-later slice (S18/S19 or post-M0).
+Per rulings `Q-S17-1 (a)` and `Q-S18-3 (a)`, both S17 (`langc mcp`) and S18
+(`langc serve` `POST /mcp`, `docs/SERVE.md`) keep the protocol pin at
+`"2025-11-25"`. Moving to `2026-07-28` (or dual-version support) stays tracked
+as an open item for a later slice (S19 or post-M0).
 
 ## Tests and gate (S17)
 

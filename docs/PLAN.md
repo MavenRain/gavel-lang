@@ -112,7 +112,7 @@ the crypto prelude in Wasm).
 | 2026-11-05 | T1 (primary): a Wasm module and a TinyCC C host `gaveld`, from the lang-template `hosts/tcc-wasm` kit. The auction rule, the amend rule and the log replay compile to one Wasm module. The ZK, FHE and MPC crypto is behind a fixed import ABI. Differential tests under node and wasmtime. | USER, S0 |
 | 2026-11-05 | Extra targets (later slices): T2 ZK relation export (the eligibility relation of Alg 2, statement (root_s, hu, cm), and the auction-outcome proof); T3 FHE compare circuit (winner and price over encrypted bids, TFHE, a static depth bound, CKKS refused); T4 MPC circuit (Bristol Fashion Boolean circuits for winner and price and for the amendment tally); T5 JSON report. | USER, S0 |
 | 2026-11-05 | Not chosen: native C through TinyCC (a new host kit), a JS module (tcc-js) as the primary target. | USER, S0 |
-| 2026-11-05 | x402 route: `langc serve`, an HTTP server in C that tcc builds. It links libcurl for the facilitator verify and settle calls and runs behind a TLS proxy. The repo ships `server.json`, `openapi.yaml`, `llms.txt` and `funding.json`. Not chosen: a Cloudflare Worker, files only. | USER, S0 |
+| 2026-11-05 | x402 route: `langc serve`, an HTTP server in C that tcc builds. It links libcurl for the facilitator verify and settle calls and runs behind a TLS proxy. The repo ships `server.json`, `openapi.yaml`, `llms.txt` and `funding.json`. Not chosen: a Cloudflare Worker, files only. (2026-12-07: superseded on libcurl by `Q-S18-1 (a)`; zero external dependencies, C99 + POSIX TCP `http://` facilitator client behind a local TLS proxy.) | USER, S0 |
 | 2026-11-05 | Host: TinyCC. `langc`, `langc mcp`, `langc serve` and `gaveld` are C99 that TinyCC builds. | USER, S0 |
 | 2026-11-05 | Each deploy, each registry submission, each AgentFund campaign and the payTo wallet are USER steps. The repo holds no wallet address that Claude made up. | USER, S0 |
 | 2026-11-05 | Q-S0-1 "(a) Compare only (Recommended)": `Amount` admits compare, select, max and second max only. | USER, S1 |
@@ -147,8 +147,8 @@ the crypto prelude in Wasm).
 | 2026-11-05 | Q-S1-2 "(b) Party program too": the module also runs the WRK rounds of one member, and `gaveld` carries the messages. Not the recommendation. Edits: section 8.2 (T1, T4), 8.3 (`gaveld` member mode), 10, 12 (S14b, S14c); design sec 7. | USER, S1 |
 | 2026-11-05 | Q-S1-3 "(b) Guest-language prelude": the crypto is gavel-lang terms over a new total `Word` type, checked by the kernel and lowered by langc. quorum-lang `src/crypto` is the reference and a C oracle in the gate. Not the recommendation. Edits: section 2, 4.2, 8.2, 10, 11, 12 (S8, S8b, S8c). | USER, S1 |
 | 2026-11-05 | Q-S1-4 "(b) Also TFHE share checks": the module checks Poseidon, the Schnorr certificates on BN254 G1 (keccak-256 challenge, the ratify-lang Q-S1-3 (a) scheme), the Noir proofs with the BN254 pairing, the MPC outputs and each TFHE decryption share. `gaveld` has no crypto code. Not the recommendation. Edits: section 4.2, 6 (Z5), 8.2 (T1, T3), 12 (S8b, S13), 13 (OI-16, OI-17). | USER, S1 |
-| 2026-11-05 | Q-S1-5 "(a) Strict: gate fails (Recommended)": from S18, `make check` runs the test-network row and fails when the network or a test input is absent. The USER gives the inputs in environment variables; the repo holds none of them. | USER, S1 |
-| 2026-11-05 | Q-S1-6 "(a) Verify and settle (Recommended)": each run pays $0.01 test USDC on base-sepolia; the log keeps the settle transaction hash. The C test client signs the EIP-3009 authorization (keccak-256 and secp256k1 in C99 under `test/`). | USER, S1 |
+| 2026-11-05 | Q-S1-5 "(a) Strict: gate fails (Recommended)": from S18, `make check` runs the test-network row and fails when the network or a test input is absent. The USER gives the inputs in environment variables; the repo holds none of them. (2026-12-07: superseded by `Q-S18-10 (a)`; `make check` stays offline and adds 1 `absent input` row in S18b, while the live Base Sepolia row runs in fail-closed `make check-testnet`.) | USER, S1 |
+| 2026-11-05 | Q-S1-6 "(a) Verify and settle (Recommended)": each run pays $0.01 test USDC on base-sepolia; the log keeps the settle transaction hash. The C test client signs the EIP-3009 authorization (keccak-256 and secp256k1 in C99 under `test/`). (2026-12-07: superseded by `Q-S18-11 (a)`; the USER gives a pre-signed `PAYMENT-SIGNATURE` in an env var, with no private key in a session and no new curve code.) | USER, S1 |
 | 2026-11-05 | Q-S1-7 "(a) Prelude only (Recommended)": only the crypto prelude names `Word` (wrapping 32-bit: add, sub, mul, mulhi, and, or, xor, not, shifts, rotates, compare; no division). A user program that names it gets `REFUSE_WORD`. Edits: section 4.1, 7, 12 (S8). | USER, S1 |
 | 2026-11-05 | Q-S1-8 "(a) Noir proof per share (Recommended)": each member gives a Noir proof that its TFHE share is the partial decryption under its committed key share with bounded noise. T2 exports the relation; the in-module Noir verifier checks it. Edits: section 6 (Z5), 8.2 (T2, T3), 12 (S12). | USER, S1 |
 | 2026-11-05 | Q-S1-9 "(b) TCP links": in member mode `gaveld` opens TCP links to the other members, with TLS by a proxy. Not the recommendation. Edits: section 2, 6 (M2), 8.3, 9 (USER steps), 12 (S14c), 13 (OI-18). | USER, S1 |
@@ -390,6 +390,20 @@ the crypto prelude in Wasm).
 | 2026-12-07 | Q-S17-4 "(a) -32602 + JCS lines": a refused program, unknown code, unknown law, or unreadable file returns a tool result with `isError: true` (and optional stderr content item 2); unknown tool, unknown key, wrong type, NUL byte, or both/neither of `path`/`source` returns `-32602`; bad JSON `-32700`, bad request `-32600`, unknown method `-32601`, arena/memstream overflow `-32603`; every stdout line goes through `out_line` (RFC 8785 JCS), refusing non-string/non-safe-integer ids (`|id| > 2^53 - 1`, floats, `-0`, `null`) with `-32600`. (USER, S17 s1) |
 | 2026-12-07 | D-S17-5..9 (confirmed as written): `D-S17-5` unknown `explain` code or `show-law` row uses diag `USAGE` and exit 2 (keeping `src/front/codes.c` at 71 rows); `D-S17-6` law rows emit all 4 verbatim PLAN section 6 columns (`id`, `statement`, `kind`, `how`); `D-S17-7` `serverInfo` is `{"name":"gavel-lang","version":"S17"}`; `D-S17-8` `fmt` tool has no `--check` argument; `D-S17-9` S17 gate block adds 9 kept lines with a baseline full gate on `5a840e3` before any R edit. (USER, S17 s2) |
 | 2026-12-07 | S17 proof declaration list (`src/front/plantab.c` lines 6-15, "Approve as written"): approved the curated proof declarations for the 10 DISCHARGED laws (`P2`: `Opening`, `release`; `P3`: `p3Slash`, `p3Replay`; `G1`: `Committee`; `G2`: `Committee`; `G3`: `Params`; `G4`: `appendNilL`, `appendNilR`, `appendAssoc`; `G5`: `Entry`, `paramsAt`; `A1`: `a1Bid`, `a1Price`, `a1Sale`; `A2`: `a2Second`, `a2Floor`, `a2Top`; `A4`: `a4`, `outcome`). (USER, S17 s5) |
+| 2026-12-07 | Q-S18-1 "(a) Subcommand, TinyCC only, zero external deps": `serve` is a subcommand of `build/langc`, TinyCC only, zero external dependencies, NO libcurl; the facilitator client is C99 + POSIX TCP `http://` only, with a local TLS proxy fronting an HTTPS facilitator; supersedes libcurl text in line 115 and sections 8.3/8.4. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-2 "(a) Tool routes, /mcp, free /health": `POST /v1/tools/{check,fmt,explain,list-base,show-law}` (body = `arguments` object, 200 body = `content` + `isError`), `POST /mcp`, and free `GET /health`. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-3 "(a) Stateless /mcp pinned to 2025-11-25": one JSON-RPC message per POST (200 `application/json`, 202 notification, GET 405, no SSE, no session id); `initialize`, `ping`, `tools/list` free; `tools/call` paid. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-4 "(a) allow_path + mcp_handle": `src/mcp.{h,c}` gain `McpConfig.allow_path` and exported `mcp_handle`; over HTTP `path` is refused (400 tool route, `-32602` `/mcp`) and omitted from `tools/list`; stdio output and the 69 kept lines stay byte-equal. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-5 "(a) x402 v2 exact at 10000 USDC": `x402Version` 2, scheme `exact`, headers `PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE` (base64 JSON; 402 body matches header), CAIP-2 `eip155:8453` (Base) and `eip155:84532` (Base Sepolia), `amount` `"10000"` ($0.01 USDC, 6 decimals); closes `OI-1`. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-6 "(a) Pre-flight, verify, run, settle": bad arguments return 400 with no payment step; settle on exit 0 and exit 1 (`isError` true), no settle on exit 2 or internal error; facilitator refusal = 402; facilitator transport/contract failure = 502. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-7 "(a) Required config with no defaults": `--pay-to`/`GAVEL_PAY_TO`, `--facilitator`/`GAVEL_FACILITATOR_URL`, `--network`/`GAVEL_NETWORK` (`base`, `base-sepolia` or CAIP-2), flag wins over env, exit 2 when absent (`OI-12`); also `--bind` (`127.0.0.1`), `--port` (`8080`), `--public-url`, `--max-requests`; price fixed in source. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-8 "(a) Opt-in count log, 7 TSV fields, 6 states, no PII": off unless `--count-log PATH`; 1 flushed line per reply (`seq`, `method`, `route`, `tool`, `http_status`, `x402_state`, `amount`; states `free`, `challenge`, `verify_fail`, `settle_fail`, `settled`, `upstream_err`); no payer, address, hash, body or time. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-9 "(a) C loopback stub and servetool in gate": `build/x402stub` + `build/servetool` (C, TinyCC) on `127.0.0.1` port 0 with no shell; 7 new kept lines (`69 + 7 = 76`), `< 5 s` solo CPU target. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-10 "(a) Separate fail-closed make check-testnet": Base Sepolia live row runs in fail-closed `make check-testnet` (S18b); `make check` stays offline and keeps 1 `absent input` row; supersedes `Q-S1-5 (a)`. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-11 "(a) Pre-signed PAYMENT-SIGNATURE env var": USER supplies a pre-signed `PAYMENT-SIGNATURE` in an env var; no private key in a session, no new curve code; supersedes `Q-S1-6 (a)`. (USER, S18 s1) |
+| 2026-12-07 | Q-S18-12 "(a) Split S18 offline and S18b live": S18 = offline serve (u2..u7, USER commit) with baseline full gate on `806ca5c` before the first R edit; S18b (after commit) = live testnet row. (USER, S18 s1) |
+| 2026-12-08 | Q-S18-8 "(a) HTTP 402 on /mcp (no _meta transport)": on `/mcp` an unpaid `tools/call` returns HTTP 402 + `PAYMENT-REQUIRED` header and matching JSON body, and payment arrives in the `PAYMENT-SIGNATURE` HTTP header; the x402 MCP `_meta` transport is not served (documented in `docs/SERVE.md`). (USER, S18 s5) |
+| 2026-12-07 | D-S18-1..10 (main-loop design decisions): `D-S18-1` port from `rampart-lang` `a14f8ef`; `D-S18-2` `--kit serve` exit 2 (`CHECK_GUEST`); `D-S18-3` facilitator URL loopback `127.0.0.1`/`localhost` `http://` only; `D-S18-4` HTTP/1.1 subset and limits; `D-S18-5` local payment pre-check before facilitator call; `D-S18-6` 30 s call deadline, 64 KiB reply cap, 63-byte sanitized refusal reason, no local nonce store; `D-S18-7` existing `USAGE`/`IO` diag codes only; `D-S18-8` `/health` version `"S18"` while `serverInfo.version` stays `"S17"` for stdio parity; `D-S18-9` `/mcp` `Origin` (403) and `MCP-Protocol-Version` (400) checks; `D-S18-10` `/mcp` HTTP 402 confirmed by USER `Q-S18-8 (a)` on 2026-12-08. (S18 s1..s5) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -777,12 +791,15 @@ eligibility witness; the canonical coordinate check.
 
 ### 8.3 Four C entry points
 
-design sec 7 and `Q-S17-1 (a)`. `langc`, `langc mcp`, `langc serve` and
-`gaveld` are separate entry points. Keep their responsibilities separate:
-`langc mcp` is linked into `build/langc` as a separate subcommand (`src/mcp.c`,
-`Q-S17-1 (a)`); `gaveld` is a separate binary (`host/gaveld.c`); `langc serve`
-is planned for S18. `langc mcp` and `langc serve` expose the same five tools:
-`check`, `fmt`, `explain`, `list-base`, `show-law`.
+design sec 7, `Q-S17-1 (a)` and `Q-S18-1 (a)`. `langc`, `langc mcp`,
+`langc serve` and `gaveld` are separate entry points. Keep their
+responsibilities separate: `langc mcp` (`src/mcp.c`, `Q-S17-1 (a)`) and
+`langc serve` (`src/serve.c`, `src/x402.c`, `src/b64.c`, `Q-S18-1 (a)`)
+are linked into `build/langc` as separate subcommands built by TinyCC with
+zero external dependencies; `gaveld` is a separate binary (`host/gaveld.c`).
+`langc mcp` and `langc serve` expose the same five tools: `check`, `fmt`,
+`explain`, `list-base`, `show-law`. `langc serve` always runs in guest mode
+(`CHECK_GUEST`) and refuses `--kit serve` with `USAGE` exit 2 (`D-S18-2`).
 
 `gaveld` has two modes. Replay mode is built in S10 (`host/gaveld.c`,
 compiled with `$(CC) -O2`, Q-S10-9 (a)): it reads a hex text case file
@@ -797,15 +814,23 @@ M3). The seed and the member state stay in memory for the run only.
 
 ### 8.4 The x402 route
 
-`langc serve` (Q-S0-16): JSON POST routes for the five tools and MCP
-streamable HTTP at `/mcp`, each behind x402. A request with no payment
-gets a 402 response whose body lists the price (Q-S0-17) and the network
-(Q-S0-18). The server calls the facilitator verify and settle endpoints
-with libcurl. The shape is the mandate-lang x402 route (mandate-lang
-33556e9 docs/VALIDATION.md line 51, test/run/mandate-x402.script). The
-facilitator URL and the payTo address are USER inputs; `langc serve` does
-not start without them (OI-12). It writes a local count log (calls, 402
-responses, settled payments); nothing leaves the host (Q-S0-22).
+`langc serve` (`Q-S0-16`, `Q-S18-1..8 (a)`, `docs/SERVE.md`): JSON POST
+routes for the five tools (`/v1/tools/{check,fmt,explain,list-base,show-law}`),
+stateless MCP HTTP at `POST /mcp` (pinned to `2025-11-25`, `Origin` 403 and
+`MCP-Protocol-Version` 400 checks, HTTP 402 payment flow without the x402
+MCP `_meta` transport per `Q-S18-8 (a)` 2026-12-08) and free `GET /health`.
+Unpaid calls receive HTTP 402 with `PAYMENT-REQUIRED` and a matching x402 v2
+`exact` JSON body listing `$0.01` (`10000` atomic USDC) and the CAIP-2
+network (`eip155:8453` or `eip155:84532`). The facilitator client in
+`src/x402.c` is C99 + POSIX TCP `http://` only with zero external
+dependencies (NO libcurl, `Q-S18-1 (a)`), restricted to loopback
+`127.0.0.1` or `localhost` (`D-S18-3`; a local TLS proxy fronts an HTTPS
+facilitator), ported from `rampart-lang` `a14f8ef` (`D-S18-1`). The payTo
+address (`--pay-to` / `GAVEL_PAY_TO`), facilitator URL (`--facilitator` /
+`GAVEL_FACILITATOR_URL`) and network (`--network` / `GAVEL_NETWORK`) are
+USER inputs with no defaults; `langc serve` exits 2 without them (`OI-12`).
+With `--count-log PATH`, it appends a local 7-column 6-state TSV with no
+PII; nothing leaves the host (`Q-S0-22`, `Q-S18-8 (a)`).
 
 ### 8.5 The demo
 
@@ -839,19 +864,22 @@ do.
 | A4 | "an MCP server written in TinyCC (langc mcp)" | `langc [--kit] mcp` (Q-S17-1..4 (a), D-S17-5..9): JSON-RPC 2.0 NDJSON over stdio built into `build/langc` by TinyCC (`src/mcp.{h,c}`, `src/front/plantab.{h,c}`, `src/main.c`), protocol pin `2025-11-25`, 1 MiB line cap, 16 MiB request arena, 256 MiB reply arena, RFC 8785 JCS lines, `SIGPIPE` ignored (exit 2 on write error), stateless lifecycle, 5 tools (`check`, `fmt`, `explain`, `list-base`, `show-law`) with `additionalProperties: false` and `path` XOR `source`, plus CLI verbs `explain`, `list-base`, `show-law`. `docs/MCP.md`, `test/mcptool.c`, `test/mcp/` (9 pairs), `test/fronttool.c` (`check_s17_plantab`), 9 gate lines. | S17 (DONE) |
 | A5 | "AGENTS.md and a README table saying when to use the language" | `AGENTS.md` and the README table. DRAFT at S0, final at S20. | S0, S20 |
 | A6 | "a token-count comparison against Python and Rust" | G1 to G5 and the demo in three languages, equal outputs, `docs/TOKEN-BASELINE.md` (Q-S0-26). `make tokens`. | S21 |
-| A7 | "List where agents look. That means an MCP server entry in the public registries, an OpenAPI description, and the price in the 402 response." | `server.json` (Q-S0-19), `openapi.yaml` (Q-S0-20), the 402 body (section 8.4). Registry submission: USER. | S18, S19 |
-| B1 | block 2 item 1 (agent-consumable and payable) | `langc serve` behind x402; the SKILL.md of A3. | S18, S20 |
+| A7 | "List where agents look. That means an MCP server entry in the public registries, an OpenAPI description, and the price in the 402 response." | `server.json` (Q-S0-19), `openapi.yaml` (Q-S0-20), the 402 body (section 8.4, `docs/SERVE.md`, DONE in S18). Registry submission: USER. | S18 (402 DONE), S19 |
+| B1 | block 2 item 1 (agent-consumable and payable) | `langc serve` behind x402 (offline DONE in S18, live testnet row in S18b); the SKILL.md of A3. | S18 (DONE), S18b, S20 |
 | B2 | block 2 item 2 (discovery and funding signals) | `.github/FUNDING.yml`, `funding.json`, `llms.txt` (Q-S0-21); AGENTS.md. | S19 |
 | B3 | block 2 item 3 (agent-native funding rails) | Candidate milestones in this plan only (Q-S0-23). Any AgentFund campaign: USER. | S22 |
 | B4 | block 2 item 4 (frame the value in agent terms) | README section "What an agent gets" (Q-S0-24). | S20 |
 
-USER steps: deploy `langc serve` and its TLS proxy; give the facilitator
-URL, the network and the payTo address; give the test-network inputs of
-the gate (Q-S1-5 (a)): the test facilitator URL, a funded base-sepolia
-payer key and the test payTo address; deploy the TLS proxy of each member
-(Q-S1-9 (b)); publish `server.json` to the MCP
-Registry; list the endpoint in x402 discovery surfaces; run any AgentFund
-campaign; make the repo public.
+USER steps: deploy `langc serve`, its public TLS reverse proxy, and a local
+TLS proxy fronting an HTTPS facilitator (`Q-S18-1 (a)`, `D-S18-3`); give
+the facilitator URL, the network and the payTo address; give the
+test-network inputs of `make check-testnet` (`Q-S18-10 (a)`,
+`Q-S18-11 (a)`): the local proxy URL to the test facilitator, the test
+payTo address, and a pre-signed `PAYMENT-SIGNATURE` in an env var (no
+funded payer key in a session); deploy the TLS proxy of each member
+(`Q-S1-9 (b)`); publish `server.json` to the MCP Registry; list the
+endpoint in x402 discovery surfaces; run any AgentFund campaign; make the
+repo public.
 
 ## 10. Tests
 
@@ -873,14 +901,16 @@ harness. The kit's node differential stays.
   from `build/cryptotool noirkat DIR` and `noir io`, with offline
   `nargo 1.0.0` 37/37 tests outside the gate, Q-S12-3 (a)); T3 and T4
   stay for later slices.
-- x402: a C client against a local `langc serve` and a stub facilitator in
-  C.
-- x402 on the test network (Q-S0-25 (b), Q-S1-5 (a), Q-S1-6 (a)): from
-  S18 the gate runs a C client against a local `langc serve` that calls a
-  public base-sepolia facilitator. The client signs the EIP-3009
-  authorization (keccak-256 and secp256k1 in C99 under `test/`). The row
-  verifies and settles $0.01 test USDC and logs the settle transaction
-  hash. The gate fails when the network or an input is absent (OI-19).
+- x402 offline (S18, `Q-S18-9 (a)`): `build/servetool` against local
+  `build/langc serve` and `build/x402stub` on `127.0.0.1` port 0 with no
+  shell and no external network (`make check`, 7 kept lines).
+- x402 on the test network (`Q-S0-25 (b)`, `Q-S18-10 (a)`, `Q-S18-11 (a)`):
+  in S18b, a separate fail-closed target `make check-testnet` runs a C
+  client against local `langc serve` and a Base Sepolia facilitator (via
+  a local TLS proxy) using a USER-supplied pre-signed `PAYMENT-SIGNATURE`
+  env var (spend cap `10000`, logging the settle transaction hash) and
+  fails when the network or an input is absent (`OI-19`). `make check`
+  stays offline and adds 1 `absent input` row in S18b.
 - Prelude rows (Q-S1-3 (b)): each prelude operation against quorum-lang
   `src/crypto` as a C oracle on fixed vectors.
 - WRK rows (Q-S1-2 (b)): n `gaveld` members in member mode on local TCP
@@ -915,6 +945,14 @@ harness. The kit's node differential stays.
   `mcp long line: 2 checked`, `mcp arena line: 1 checked`, `mcp write errors:
   3 checked`, `explain codes: 71 checked`, `law rows: 31 checked`, `base names:
   31 checked`, plus 5 CLI usage refusals; `< 5 s` solo CPU target).
+- HTTP server and x402 rows (S18, `Q-S18-1..9 (a)`, `D-S18-1..10`):
+  `build/servetool` and `build/x402stub` (TinyCC, loopback `127.0.0.1` port
+  0, no shell, no external network) run in the `test/gate.sh` S18 block (7
+  kept lines: `serve unit: 7 passed`, `serve startup: 7 of 7`,
+  `serve routes: 11 of 11`, `serve http: 6 passed`, `serve x402: 7 passed`,
+  `serve count log: 1 of 1`, `serve negatives: 8 of 8`; solo S18 block CPU
+  `0.56 s`, `< 5 s` target); standalone `build/servetool --stub` checks
+  `build/x402stub` (`serve stub: 5 passed`).
 
 ## 11. Port sources
 
@@ -929,6 +967,7 @@ harness. The kit's node differential stays.
 | mandate-lang 33556e9 | the x402 route | docs/VALIDATION.md line 51, test/run/mandate-x402.script |
 | auction-lang 0c599f1 | the auction laws (theorem names) | Lean sources |
 | pontoon-lang f9aeaf0 | S15 (`Q-S15-1..3 (a)`): canonical printer `src/front/fmt.{c,h}`, comment recording in `src/front/lexer.{h,c}` (without `REFUSE_CKKS`), declaration end positions in `src/front/ast.h` and `src/front/parser.c`, `fmt` CLI in `src/main.c`, position-free AST dump helpers in `test/fronttool.c`, and S15 gate block shape in `test/gate.sh` | `src/front/fmt.{c,h}`, `src/main.c`, `test/fronttool.c`, `test/gate.sh` |
+| rampart-lang a14f8ef | S18 (`D-S18-1`, `Q-S18-1..9 (a)`): Base64 `src/b64.{h,c}`, x402 v2 wire layer and plain HTTP/1.1 POSIX TCP facilitator client `src/x402.{h,c}`, HTTP/1.1 server and count log `src/serve.{h,c}`, loopback facilitator stub `test/x402stub.c`, integration harness `test/servetool.c`, and `docs/SERVE.md` shape; adapted for gavel-lang's 5 tools at `$0.01`, `GAVEL_*` envs with required `--network`, `USAGE`/`IO` startup diagnostics, `--kit serve` refusal, and new `/mcp` `Origin` and `MCP-Protocol-Version` checks (`D-S18-9`) | `src/b64.{h,c}`, `src/x402.{h,c}`, `src/serve.{h,c}`, `test/x402stub.c`, `test/servetool.c`, `docs/SERVE.md` |
 
 ## 12. Slices
 
@@ -961,7 +1000,8 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S15 | A1: canonical forms and `langc fmt` (`Q-S15-1..5 (a)`, `Q-S15-6 (a1)`). Ported from `pontoon-lang` `f9aeaf0` without `REFUSE_CKKS`: `src/front/fmt.{h,c}` (minimal parentheses by precedence, one name per binder group, merged `fun`, `Sigma (x : A) B`, decimal `Nat`, `0x` + 8 lowercase hex digits + `w` for `Word`, 100-byte break width, blank line between declaration blocks and none before `and`, all `--` comments preserved, `fmt_validate` `FMT_SIZE` + reparse check); comment side table in `src/front/lexer.{h,c}`; `Decl.end_line`/`end_col` in `src/front/ast.h` and `src/front/parser.c`; `CMD_FMT`, `run_fmt`, `first_diff_line`, usage line, and `&& diag.set` guard in `src/main.c` (`langc [--kit] fmt [--check] PROG` and `fmt PROG --check`, stdout only, exit `0`/`1`/`2`, `--kit` accepted with no effect, no `-`/`-w`/`-o`, no repo `.lang` rewritten); `src/front/fmt.c` wired into `FRONT` in `Makefile` (links into `langc`, `fronttool`, `pathtool`). Tests: `test/fronttool.c` adds `fmt_dump`, `dump_differs`, 5 `fmt_limit` rows, and `fmt_dumps` over all 48 files of F (`domain/*.lang`, `examples/*.lang`, `examples/seed/*.lang`, `test/crypto/*.lang`); `test/fmt/` adds 11 files (`check.lang`, `{and,comment,forms,width,word}.{lang,canon}`); `test/gate.sh` adds the S15 block (5 kept lines: `fmt idempotent: 48 checked`, `fmt texts: 5 checked`, `fmt not canonical: 1 checked`, `fmt usage: 1 checked`, `fmt same ir: 10 checked` on the fixed 10-file non-empty IR list per `Q-S15-5 (a)`, plus the generated 1001-binder grouped Pi `PARSE_DEPTH` validate refusal check per `Q-S15-6 (a1)`; solo S15 block on R: `3.760 s` CPU, `4.038 s` wall, `< 5 s` CPU target, `solo failures: 0`). Baseline gate on `8f47bb4` (`Q-S15-4 (a)`): `EXIT 0`, `guard none`, `0 B` mkerr, `51` kept lines identical to `W/s14c/gate-s14c-u4-want.txt` (`72a9be77`), `1101.8 s` children CPU (`872.0 u + 229.7 s`, within `1320 s`), `1182.7 s` wall, `1370080 KiB` peak tree RSS. Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, `56` kept lines (`W/s15/gate-s15-u4-want.txt` `31e64ea5`, diff vs baseline adds only the 5 S15 lines), `0` failures, `0` warnings (`make check-clang` rc 0), `1144.9 s` children CPU (`898.8 u + 246.1 s`, within `1320 s`), `1216.4 s` wall, `1282096 KiB` (`1.22 GiB`) peak tree RSS, `build/langc` `aa8faeaf`, `build/fronttool` `ba190951`, `build/pathtool` `37bdfa78`. Copy-tree mutants (u5, `W/s15/u5/u5-results.tsv` `c3462178`, `W/s15/u5-REPORT.md` `d89de94e`, 17 single-site mutants across `fmt.c`, `main.c`, `fronttool.c` after `Q-S15-6 (a1)`, 459 ps samples, 0 guard events): `17/17` KILLED, `0` LIVE, 2 controls (`m00`, `m99`) PASS. Keeps `OI-39`, `OI-47`, `OI-48` OPEN and section 6 counts `10/13/2/6 = 31` unchanged. | DONE |
 | S16 | A2: `langc check --json` (`Q-S16-1..6 (a)`). Implemented `Span` + `diag_fail_at`/`diag_fail_expect`/`diag_clear_expect` in `src/front/base.{h,c}` (text `diag_print` unchanged); 71-row byte-sorted fix-hint table `src/front/codes.{h,c}` (all 70 emitted codes in `src/` plus `REFUSE_FORMER`, USER-approved texts in S16 s5); `Span def_span` in `src/front/core.h`; exact lex spans in `src/front/lexer.c` (all 6 sites); token spans and `expected`/`found` in `src/front/parser.c`; `def_span` propagation in `src/front/eval.c`; `GAVEL_LAWS_*` constants, `CheckProgress`, `check_program_progress`, `expect`/binder/`end_fail` `expected`/`found`, and `law_field` clearing in `src/front/check.{h,c}` (`src/front/report.c` reuses `GAVEL_LAWS_*`); RFC 8785 (JCS) writer `src/front/checkjson.{h,c}`; CLI `langc [--kit] check [--json] PROG` and `check PROG --json` in `src/main.c` (`-` path rejected as `USAGE`, `SIGPIPE` ignored before `out_line` + `fflush`, exit `0`/`1`/`2`, empty stderr on JSON exit `1`); wired `codes.c` into `FRONT` and `checkjson.c` into `REPORT` in `Makefile`; `docs/CHECK-JSON.md`. Tests: `test/fronttool.c` adds `check_s16_front`; `test/reporttool.c` adds `--check-json` (0/2/2 write errors); `test/json/` adds `expect.txt` + 18 golden `.json` files; `test/gate.sh` adds the S16 block (4 kept lines: `json rows: 18 checked`, `json codes: 13 of 13`, `json usage: 5 checked`, `check json write errors: 3 checked`; solo S16 block on R: `3.190 s` CPU, `< 5 s` target, `solo fail: 0`). Baseline gate on `4bcf9a9` (`Q-S16-6 (a)`): `EXIT 0`, `guard none`, `0 B` mkerr, `56` kept lines identical to `W/s15/gate-s15-u4-want.txt` (`31e64ea5`), `1161.3 s` children CPU (`895.5 u + 265.8 s`, within `1320 s`), `1238.3 s` wall, `1570048 KiB` peak tree RSS. Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, `60` kept lines (`W/s16/gate-s16-u4-want.txt` `f40885d9`, diff vs baseline adds only the 4 S16 lines), `0` failures, `0` warnings (`make check-clang` rc 0), `1091.8 s` children CPU (`873.8 u + 218.0 s`, within `1320 s`), `1157.8 s` wall, `1465968 KiB` (`1.40 GiB`) peak tree RSS (`4020` samples), `build/langc` `70c8b303`, `build/fronttool` `6767da54`, `build/reporttool` `feab15db` (`W/s16/u4-bins.sha1` `f63bc0c2`). Copy-tree mutants (u5, `W/s16/u5/u5-results.tsv` `fb90b4d2`, `W/s16/u5-REPORT.md` `e6aac945`, 14 single-site mutants `M01..M14` across `base.c`, `codes.c`, `lexer.c`, `parser.c`, `check.c`, `checkjson.c`, `main.c`, `352` ps samples, `0` guard events, `78.0 s` children CPU): `14/14` KILLED, `0` LIVE, controls `m00` PASS and `m99` KILLED. Keeps `OI-39`, `OI-47`, `OI-48` OPEN and section 6 counts `10/13/2/6 = 31` unchanged. | DONE |
 | S17 | A4: `langc mcp` (`Q-S17-1..4 (a)`, `D-S17-5..9`). Implemented static PLAN tables `src/front/plantab.{h,c}` (31 verbatim section 6 law rows, 10 DISCHARGED proof declaration lists approved as written by the USER in S17 s5, 31 section 4 base names); stdio JSON-RPC 2.0 NDJSON server `src/mcp.{h,c}` (`_POSIX_C_SOURCE 200809L` for `open_memstream`, protocol pin `2025-11-25`, `serverInfo` `gavel-lang`/`S17`, 1 MiB line cap, 16 MiB request arena, 256 MiB reply arena, RFC 8785 JCS reply lines via `out_line`, stateless lifecycle, batch arrays and invalid ids refused with `-32600`, 5 tools `check`, `fmt`, `explain`, `list-base`, `show-law` with `additionalProperties: false` and `path` XOR `source`, `isError` + optional stderr content item 2); CLI verbs `langc [--kit] explain CODE`, `list-base`, `show-law [LAW]`, and `mcp` (`SIGPIPE` ignored, exit `0`/`2`) in `src/main.c`; wired `plantab.c` into `FRONT`, `mcp.c` into `SRC`, and `build/mcptool` into `Makefile`; `docs/MCP.md` (recording MCP `2026-07-28` as open item). Tests: `test/fronttool.c` adds `check_s17_plantab`; `test/mcptool.c` checks `test/mcp/*.{in,out}` (9 pairs, 18 files) and `--write-errors` (0/2/2); `test/gate.sh` adds the S17 block (9 kept lines: `mcp rows: 9 checked`, `mcp negatives: 4 checked`, `mcp tools: 5 checked`, `mcp long line: 2 checked`, `mcp arena line: 1 checked`, `mcp write errors: 3 checked`, `explain codes: 71 checked`, `law rows: 31 checked`, `base names: 31 checked`, plus 5 CLI usage refusals; solo S17 block on R: `2.037 s` CPU, `< 5 s` target, `solo_fail=0`). Baseline gate on `5a840e3` (`D-S17-9`): `EXIT 0`, `guard none`, `0 B` mkerr, `60` kept lines identical to `W/s16/gate-s16-u4-want.txt` (`f40885d9`), `1178.1 s` children CPU (`913.2 u + 264.8 s`, within `1320 s`), `1309.8 s` wall, `1161056 KiB` peak tree RSS (`4392` samples). Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, `69` kept lines (`W/s17/gate-s17-u4-want.txt` `052fabca`, diff vs baseline adds only the 9 S17 lines), `0` failures, `0` warnings (`make check-clang` rc 0), `1107.5 s` children CPU (`873.4 u + 234.1 s`, within `1320 s`), `1170.5 s` wall, `1336992 KiB` (`1.28 GiB`) peak tree RSS (`4054` samples), `build/langc` `71d58f20`, `build/fronttool` `f03baeb0`, `build/mcptool` `4f8e1180` (`W/s17/u4-bins.sha1` `9e2a4c3c`). Copy-tree mutants (u5, `W/s17/u5/u5-results.tsv` `d271b795`, `W/s17/u5-REPORT.md` `3570b503`, 25 single-site mutants `M01..M25` across `mcp.h`, `mcp.c`, `main.c`, `plantab.c`, `401` ps samples, `0` guard events, `78.0 s` children CPU): `25/25` KILLED, `0` LIVE, controls `m00` PASS and `m99` KILLED. Keeps `OI-39`, `OI-47`, `OI-48` OPEN and section 6 counts `10/13/2/6 = 31` unchanged. | DONE |
-| S18 | `langc serve`: routes, `/mcp`, x402, the stub facilitator, the count log, the test-network row (Q-S0-25 (b), Q-S1-5 (a), Q-S1-6 (a)). | |
+| S18 | Offline `langc serve`: HTTP routes, stateless `/mcp`, x402 v2, loopback stub facilitator, count log (`Q-S18-1..12 (a)`, `Q-S18-8 (a)` 2026-12-08, `D-S18-1..10`, ported from `rampart-lang` `a14f8ef`). Implemented `src/b64.{h,c}` (strict RFC 4648 Base64); `src/x402.{h,c}` (x402 v2 `exact` at `$0.01` = `10000` atomic USDC on `base`/`eip155:8453` and `base-sepolia`/`eip155:84532`, local `D-S18-5` pre-check, plain HTTP/1.1 POSIX TCP facilitator client restricted to `127.0.0.1`/`localhost` with 30 s deadline and 64 KiB reply cap, 63-byte sanitized refusal reasons, NO libcurl); `src/mcp.{h,c}` (`McpConfig.allow_path` + exported `mcp_handle`, stdio byte-equal); `src/serve.{h,c}` (`GET /health` `"S18"`, `POST /v1/tools/{check,fmt,explain,list-base,show-law}`, stateless `POST /mcp` pinned `2025-11-25` with `Origin` 403 and `MCP-Protocol-Version` 400 checks and HTTP 402 without `_meta`, required `--pay-to`/`GAVEL_PAY_TO`, `--facilitator`/`GAVEL_FACILITATOR_URL`, `--network`/`GAVEL_NETWORK` with `USAGE`/`IO` diags, opt-in `--count-log` 7-column 6-state TSV with no PII); `CMD_SERVE` in `src/main.c` (`CHECK_GUEST`, `--kit serve` exit 2); `Makefile` (`build/x402stub`, `build/servetool` in `check` and `check-clang`); `docs/SERVE.md`. Tests: `test/x402stub.c`, `test/servetool.c` (8 modes, loopback port 0, no shell), `test/gate.sh` S18 block (7 kept lines: `serve unit: 7 passed`, `serve startup: 7 of 7`, `serve routes: 11 of 11`, `serve http: 6 passed`, `serve x402: 7 passed`, `serve count log: 1 of 1`, `serve negatives: 8 of 8`; solo S18 block CPU `0.56 s`, `< 5 s` target). Baseline gate on `806ca5c` (`D-S17-9`): `EXIT 0`, `guard none`, `0 B` mkerr, `69` kept lines identical to `W/s17/gate-s17-u4-want.txt` (`052fabca`), `1128.8 s` children CPU (`887.5 u + 241.3 s`), `1208.9 s` wall, `1578832 KiB` peak tree RSS (`4160` samples). Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, `76` kept lines (`W/s18/gate-s18-u4-want.txt` `1e570ed4`, 69 non-serve lines byte-equal to `052fabca`, 7 serve lines in `W/s18/u4-gate-want.txt` `5896b212`), `0` failures, `0` warnings (`make check-clang` rc 0), `1070.3 s` children CPU (`859.0 u + 211.3 s`, within `1320 s` budget), `1102.6 s` wall, `1388608 KiB` (`1.32 GiB`) peak tree RSS (`3878` samples), `build/langc` `a670a8c5`, `build/servetool` `c739e933`, `build/x402stub` `d9e34377` (`W/s18/u4-bins.sha1`). Hand mutants (u5, `W/s18/u5-mutants.md`, `W/s18/u5-run.json` `e9740ff1`, 12 design mutants across 14 rows): `12/12` KILLED by a `serve ` kept line, all 14 reverts clean, clean pre/post controls; extra variant 4b (`src/serve.c:594`) survived (needs memstream `fclose` failure at `src/mcp.c:353`, not measured by fault injection). Closes `OI-1`, enforces `OI-12`, scopes `OI-19` to S18b; keeps `OI-39`, `OI-47`, `OI-48` and MCP `2026-07-28` OPEN and section 6 counts `10/13/2/6 = 31` unchanged. | DONE |
+| S18b | Live Base Sepolia row (`Q-S18-10 (a)`, `Q-S18-11 (a)`, `Q-S18-12 (a)`): fail-closed `make check-testnet` (`GAVEL_PAY_TO`, `GAVEL_FACILITATOR_URL` via local TLS proxy, pre-signed `PAYMENT-SIGNATURE` env var, spend cap `10000`, settle tx hash logged) and the offline `absent input` row in `make check`. | |
 | S19 | A7 and B2: `server.json`, `openapi.yaml`, `llms.txt`, `funding.json`, `.github/FUNDING.yml`. | |
 | S20 | A3, A5, B4: SKILL.md, G1 to G5, AGENTS.md and the README final. | |
 | S21 | A6: the token comparison. | |
@@ -999,9 +1039,10 @@ Design notes from S7:
 
 ## 13. Open items
 
-- OI-1 The x402 field names (the `accepts` entries, the header names, the
-  version) are checked against the x402 spec at S18. This plan does not
-  fix them.
+- OI-1 CLOSED at S18 (`Q-S18-5 (a)`, `docs/SERVE.md`). Fixed at x402 v2
+  (`x402Version` 2, scheme `exact`, headers `PAYMENT-REQUIRED` /
+  `PAYMENT-SIGNATURE` / `PAYMENT-RESPONSE`, CAIP-2 `eip155:8453` and
+  `eip155:84532`, `amount` `"10000"`).
 - OI-2 The `server.json` schema version and the package type of the stdio
   `langc mcp` bundle are checked against the MCP Registry docs at S19.
 - OI-3 The `funding.json` schema and its version are checked at S19.
@@ -1034,8 +1075,10 @@ Design notes from S7:
   `docs/REPORT-JSON.md`).
 - OI-11 The views hold only up to indistinguishability (P1, Z1 to Z3).
   They stay ASSUMED.
-- OI-12 The facilitator URL, the network and the payTo address are USER
-  inputs. `langc serve` does not start without them.
+- OI-12 Enforced in code at S18 (`Q-S18-7 (a)`, `docs/SERVE.md`):
+  `--pay-to`/`GAVEL_PAY_TO`, `--facilitator`/`GAVEL_FACILITATOR_URL` and
+  `--network`/`GAVEL_NETWORK` have no defaults and exit 2 (`USAGE`) when
+  absent; supplying deploy values remains a USER step.
 - OI-13 The TLS proxy and the deploy are USER steps.
 - OI-14 WRK has no guaranteed output: one corrupt member can abort the T4
   run (Q-S1-1 (b)). An aborted auction is a loss of liveness, not of
@@ -1077,9 +1120,12 @@ Design notes from S7:
   `bad_hello`, `bad_params`, `bad_round`, `bad_message`, `bad_mac`,
   `bad_commit`, exit `0`). Local I/O, fixture, engine, or `getentropy(32)`
   faults write stderr and exit `1`; CLI usage errors exit `2`.
-- OI-19 From S18 each gate run needs the network and the USER test inputs
-  (Q-S1-5 (a)). A sandboxed session needs the facilitator host on its
-  network allowlist.
+- OI-19 Scoped at S18 (`Q-S18-10 (a)`, `Q-S18-11 (a)`): `make check` stays
+  offline (loopback stub only); only `make check-testnet` (S18b) needs the
+  network and the USER test inputs (`GAVEL_PAY_TO`, `GAVEL_FACILITATOR_URL`
+  via local TLS proxy, and a pre-signed `PAYMENT-SIGNATURE` env var). A
+  sandboxed session running `check-testnet` needs the facilitator host on
+  its network allowlist.
 - OI-20 CLOSED at S3. The gate gap from S2 to S3 (Q-S2-2 (a)) is gone:
   `src/front/lower.c`, `src/wasm.c` and `src/ir.h` are back in the build,
   and the gate has the IR rows, 33 Wasm modules and 998 differential cases

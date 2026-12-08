@@ -16,6 +16,7 @@
 #include "front/tfhe.h"
 #include "front/bristol.h"
 #include "mcp.h"
+#include "serve.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -35,6 +36,7 @@ typedef enum {
   CMD_LIST_BASE,
   CMD_SHOW_LAW,
   CMD_MCP,
+  CMD_SERVE,
 } Command;
 
 typedef struct {
@@ -76,6 +78,7 @@ static const struct {
   {"list-base", CMD_LIST_BASE},
   {"show-law", CMD_SHOW_LAW},
   {"mcp", CMD_MCP},
+  {"serve", CMD_SERVE},
 };
 
 static int usage(FILE *err) {
@@ -93,6 +96,7 @@ static int usage(FILE *err) {
         "       langc [--kit] list-base\n"
         "       langc [--kit] show-law [LAW]\n"
         "       langc [--kit] mcp\n"
+        "       langc serve --pay-to ADDR --facilitator URL --network NAME [--bind IP] [--port PORT] [--public-url URL] [--count-log PATH] [--max-requests N]\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n", err);
   return 2;
 }
@@ -251,7 +255,8 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   needs_prog = opt->command != CMD_EXPLAIN
             && opt->command != CMD_LIST_BASE
             && opt->command != CMD_SHOW_LAW
-            && opt->command != CMD_MCP;
+            && opt->command != CMD_MCP
+            && opt->command != CMD_SERVE;
   if (needs_prog && argc < 3) {
     return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
   }
@@ -305,6 +310,8 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       return argc <= 3 ? 1 : diag_fail(diag, "USAGE", NULL, "show-law takes at most one law id");
     case CMD_MCP:
       return argc == 2 ? 1 : diag_fail(diag, "USAGE", NULL, "mcp takes no arguments");
+    case CMD_SERVE:
+      return 1;
   }
   return 0;
 }
@@ -350,6 +357,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_LIST_BASE:
     case CMD_SHOW_LAW:
     case CMD_MCP:
+    case CMD_SERVE:
       break;
   }
   out = fopen(opt->out_path, "wb");
@@ -421,6 +429,7 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
     case CMD_LIST_BASE:
     case CMD_SHOW_LAW:
     case CMD_MCP:
+    case CMD_SERVE:
       break;
   }
   return run_target(opt, &machine, diag);
@@ -698,6 +707,13 @@ static int run_mcp(const Options *opt, Diag *diag) {
   return mcp_serve(stdin, stdout, mcp_tool);
 }
 
+static int run_serve(int argc, char **argv, Diag *diag) {
+  if (!ignore_sigpipe(diag, "serve"))
+    return 2;
+  mcp_mode = CHECK_GUEST;
+  return serve_main(argc, argv, mcp_tool);
+}
+
 int main(int argc, char **argv) {
   Diag diag;
   diag_init(&diag);
@@ -707,6 +723,11 @@ int main(int argc, char **argv) {
     diag_print(&diag, stderr);
     return usage(stderr);
   }
+  if (opt.command == CMD_SERVE && kit) {
+    (void)diag_fail(&diag, "USAGE", "serve", "--kit is not valid with serve");
+    diag_print(&diag, stderr);
+    return 2;
+  }
   if ((opt.command == CMD_EXPLAIN || opt.command == CMD_LIST_BASE || opt.command == CMD_SHOW_LAW) &&
       !ignore_sigpipe(&diag, argv[1 + kit])) {
     diag_print(&diag, stderr);
@@ -715,7 +736,8 @@ int main(int argc, char **argv) {
   opt.mode = kit ? CHECK_KIT : CHECK_GUEST;
   Arena arena;
   arena_init(&arena, ARENA_LIMIT_BYTES);
-  int status = opt.command == CMD_MCP ? run_mcp(&opt, &diag)
+  int status = opt.command == CMD_SERVE ? run_serve(argc - 1, argv + 1, &diag)
+             : opt.command == CMD_MCP ? run_mcp(&opt, &diag)
              : opt.command == CMD_FMT ? run_fmt(&opt, &arena, &diag)
              : opt.command == CMD_CHECK && opt.json ? run_check_json(&opt, &arena, &diag)
              : opt.command == CMD_EXPLAIN ? run_explain(stdout, opt.code, &diag)

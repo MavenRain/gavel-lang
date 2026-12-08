@@ -1532,6 +1532,30 @@ for margs in \
     fail=$((fail + 1))
   fi
 done
+
+# S18 u4: `langc serve` HTTP server, /mcp, x402 v2 and count log (Q-S18-1..8 (a)).
+# build/servetool runs in-process unit checks, then live checks against
+# build/langc serve and loopback build/x402stub on port 0 (K = 7 kept lines).
+serve_run() {
+  smode="$1"
+  swant="$2"
+  stag="$3"
+  status=0
+  build/servetool "$smode" >"$tmp/serve-$stag.out" 2>&1 || status=$?
+  cat "$tmp/serve-$stag.out"
+  if [ "$status" -ne 0 ] || ! rg -q -x -F -- "$swant" "$tmp/serve-$stag.out"; then
+    echo "FAIL serve $stag: exit $status (want '$swant')"
+    fail=$((fail + 1))
+  fi
+}
+serve_run --unit "serve unit: 7 passed" unit
+serve_run --startup "serve startup: 7 of 7" startup
+serve_run --routes "serve routes: 11 of 11" routes
+serve_run --http "serve http: 6 passed" http
+serve_run --x402 "serve x402: 7 passed" x402
+serve_run --count-log "serve count log: 1 of 1" count-log
+serve_run --negatives "serve negatives: 8 of 8" negatives
+
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

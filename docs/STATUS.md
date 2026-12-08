@@ -377,7 +377,47 @@ pending). The next slice is S9: the Wasm module with the prelude.
   single-site mutants `M01..M25` across `mcp.h`, `mcp.c`, `main.c`,
   `plantab.c`, 401 ps samples, 0 guard events, `78.0 s` children CPU):
   `25/25` KILLED, `0` LIVE, controls `m00` PASS and `m99` KILLED.
-- The gate (S17, 69 kept lines, `W/s17/gate-s17-u4-want.txt` `052fabca`,
+- S18: offline `langc serve` (`docs/SERVE.md`, `docs/host/README.md`,
+  `Q-S18-1..12 (a)`, `Q-S18-8 (a)` 2026-12-08, `D-S18-1..10`, ported from
+  `rampart-lang` `a14f8ef`, closing `OI-1`, enforcing `OI-12`, scoping
+  `OI-19` to S18b, keeping `OI-39`, `OI-47`, `OI-48` and MCP `2026-07-28`
+  OPEN and section 6 counts `10/13/2/6 = 31` unchanged): adds Base64
+  `src/b64.{h,c}`, x402 v2 wire layer and loopback plain HTTP/1.1 POSIX TCP
+  facilitator client `src/x402.{h,c}` (zero external dependencies, NO
+  libcurl, `$0.01` = `10000` atomic USDC on `base`/`eip155:8453` and
+  `base-sepolia`/`eip155:84532`, local `D-S18-5` pre-check, 30 s deadline,
+  64 KiB reply cap, 63-byte sanitized refusal reasons), `McpConfig.allow_path`
+  and exported `mcp_handle` in `src/mcp.{h,c}` (stdio byte-equal), HTTP/1.1
+  server and opt-in 7-column 6-state no-PII count log `src/serve.{h,c}`
+  (`GET /health` `"S18"`, `POST /v1/tools/{check,fmt,explain,list-base,show-law}`,
+  stateless `POST /mcp` pinned `2025-11-25` with `Origin` 403 and
+  `MCP-Protocol-Version` 400 checks and HTTP 402 without `_meta`, required
+  `--pay-to`/`GAVEL_PAY_TO`, `--facilitator`/`GAVEL_FACILITATOR_URL`,
+  `--network`/`GAVEL_NETWORK` with `USAGE`/`IO` diags), and `CMD_SERVE` in
+  `src/main.c` (`CHECK_GUEST`, `--kit serve` refused with `USAGE` exit 2);
+  wires `build/x402stub` and `build/servetool` into `Makefile` (`check` and
+  `check-clang`). `test/gate.sh` adds 7 kept lines (`serve unit: 7 passed`,
+  `serve startup: 7 of 7`, `serve routes: 11 of 11`, `serve http: 6 passed`,
+  `serve x402: 7 passed`, `serve count log: 1 of 1`,
+  `serve negatives: 8 of 8`; solo S18 block CPU `0.56 s`, `< 5 s` target).
+  `806ca5c` baseline gate (`D-S17-9`): `EXIT 0`, `guard none`, `0 B` mkerr,
+  69 kept lines identical to `W/s17/gate-s17-u4-want.txt` (`052fabca`),
+  `1128.8 s` children CPU, `1208.9 s` wall, `1578832 KiB` peak tree RSS
+  (`4160` samples). Full u4 gate GREEN (`make -B check` under 4 GiB
+  fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, 76 kept lines
+  (`W/s18/gate-s18-u4-want.txt` `1e570ed4`, 69 non-serve lines byte-equal to
+  `052fabca`, 7 serve lines in `W/s18/u4-gate-want.txt` `5896b212`), 0
+  failures, 0 warnings (`make check-clang` rc 0), `1070.3 s` children CPU
+  (`859.0 u + 211.3 s`, within `1320 s` budget), `1102.6 s` wall,
+  `1388608 KiB` (`1.32 GiB`) peak tree RSS (`3878` samples), `build/langc`
+  `a670a8c5`, `build/servetool` `c739e933`, `build/x402stub` `d9e34377`
+  (`W/s18/u4-bins.sha1`). Hand mutants (u5, `W/s18/u5-mutants.md`,
+  `W/s18/u5-run.json` `e9740ff1`, 12 design mutants across 14 rows):
+  `12/12` design mutants KILLED by a `serve ` kept line, all 14 reverts
+  clean, clean pre/post controls; extra variant 4b (`src/serve.c:594`)
+  survived (requires memstream `fclose` failure at `src/mcp.c:353`, not
+  measured by fault injection).
+- The gate (S18, 76 kept lines, `W/s18/gate-s18-u4-want.txt` `1e570ed4`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
@@ -400,14 +440,17 @@ pending). The next slice is S9: the Wasm module with the prelude.
   codes, 5 json usage rows, 3 check-json write-error rows, 9 mcp golden
   rows, 4 mcp negative checks, 5 mcp tools checks, 2 mcp long-line checks,
   1 mcp arena-line check, 3 mcp write-error rows, 71 explain codes, 31 law
-  rows (plus 10 DISCHARGED proof checks), 31 base names, 47 differential
-  and 7 golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
-  the review, domain and path regressions. Each differential module passes
-  `build/notraptool`.
+  rows (plus 10 DISCHARGED proof checks), 31 base names, 7 serve unit
+  checks, 7 serve startup checks, 11 serve route checks, 6 serve http
+  checks, 7 serve x402 checks, 1 serve count-log check, 8 serve negative
+  checks, 47 differential and 7 golden slot rows with 0 mismatches (17 abi,
+  6 ir and 2 locals rows); the review, domain and path regressions. Each
+  differential module passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S18 to S22: `langc serve` (x402), A3, A5 to A7, B1 to B4, and the close.
+1. S18b to S22: live Base Sepolia `make check-testnet` (S18b), A3, A5 to A7,
+   B1 to B4, and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -433,7 +476,11 @@ pending). The next slice is S9: the Wasm module with the prelude.
    lines, `Q-S16-1..6`). S17 adds A4 `langc mcp` and authoring CLI verbs
    (`src/front/plantab.{h,c}`, `src/mcp.{h,c}`, `test/mcptool.c`,
    `test/mcp/`, `docs/MCP.md`, 9 gate lines, `Q-S17-1..4`, `D-S17-5..9`).
-   S18 comes next.
+   S18 adds offline `langc serve` (`src/b64.{h,c}`, `src/x402.{h,c}`,
+   `src/serve.{h,c}`, `src/mcp.{h,c}` `allow_path` + `mcp_handle`,
+   `test/x402stub.c`, `test/servetool.c`, `docs/SERVE.md`, 7 gate lines,
+   `Q-S18-1..12`, `D-S18-1..10`). S18b (live Base Sepolia
+   `make check-testnet` + offline `absent input` row) comes next.
 
 ## Known limits
 

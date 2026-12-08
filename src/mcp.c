@@ -63,6 +63,8 @@ static const McpToolRow MCP_TOOL_ROWS[] = {
 #define MCP_PROG_PROPS \
   "\"path\":{\"type\":\"string\",\"description\":\"Path to a .lang file\"}," \
   "\"source\":{\"type\":\"string\",\"description\":\"Inline .lang source text\"}"
+#define MCP_SOURCE_ONLY_PROPS \
+  "\"source\":{\"type\":\"string\",\"description\":\"Inline .lang source text\"}"
 #define MCP_ONE_INPUT " Give path or source, not the two."
 
 static const char MCP_TOOLS_RESULT[] =
@@ -73,6 +75,25 @@ static const char MCP_TOOLS_RESULT[] =
   "{\"name\":\"fmt\","
    "\"description\":\"Format a .lang program into canonical text." MCP_ONE_INPUT "\","
    MCP_SCHEMA_HEAD MCP_ONE_PROG_ARG MCP_PROPS MCP_PROG_PROPS "}}},"
+  "{\"name\":\"explain\","
+   "\"description\":\"Explain a diagnostic code from src/front/codes.c.\","
+   MCP_SCHEMA_HEAD MCP_PROPS "\"code\":{\"type\":\"string\",\"description\":\"Diagnostic code name\"}},\"required\":[\"code\"]}},"
+  "{\"name\":\"list-base\","
+   "\"description\":\"List the 31 base type and operation names from PLAN section 4.\","
+   MCP_SCHEMA_HEAD MCP_PROPS "}}},"
+  "{\"name\":\"show-law\","
+   "\"description\":\"Show all 31 PLAN section 6 law rows or one row with its proof declarations.\","
+   MCP_SCHEMA_HEAD MCP_PROPS "\"law\":{\"type\":\"string\",\"description\":\"Optional law row id\"}}}}"
+  "]}";
+
+static const char MCP_TOOLS_RESULT_NO_PATH[] =
+  "{\"tools\":["
+  "{\"name\":\"check\","
+   "\"description\":\"Check a .lang program and return the check --json line.\","
+   MCP_SCHEMA_HEAD MCP_PROPS MCP_SOURCE_ONLY_PROPS "},\"required\":[\"source\"]}},"
+  "{\"name\":\"fmt\","
+   "\"description\":\"Format a .lang program into canonical text.\","
+   MCP_SCHEMA_HEAD MCP_PROPS MCP_SOURCE_ONLY_PROPS "},\"required\":[\"source\"]}},"
   "{\"name\":\"explain\","
    "\"description\":\"Explain a diagnostic code from src/front/codes.c.\","
    MCP_SCHEMA_HEAD MCP_PROPS "\"code\":{\"type\":\"string\",\"description\":\"Diagnostic code name\"}},\"required\":[\"code\"]}},"
@@ -248,7 +269,7 @@ static void set_arg(McpKey key, const char *val, size_t len, McpArgs *args) {
   }
 }
 
-static int read_args(const McpToolRow *row, const JsonValue *arguments, McpArgs *args) {
+static int read_args(const McpConfig *cfg, const McpToolRow *row, const JsonValue *arguments, McpArgs *args) {
   const JsonValue *m;
   unsigned seen = 0u;
   unsigned prog;
@@ -259,6 +280,8 @@ static int read_args(const McpToolRow *row, const JsonValue *arguments, McpArgs 
     McpKey key;
     const char *val;
     if (!find_key(m->key, m->key_len, &key))
+      return 0;
+    if (key == KEY_PATH && !cfg->allow_path)
       return 0;
     if ((KEY_BIT(key) & row->accepts) == 0u)
       return 0;
@@ -276,29 +299,31 @@ static int read_args(const McpToolRow *row, const JsonValue *arguments, McpArgs 
   return 1;
 }
 
-static int mcp_initialize(const JsonValue *id, const JsonValue *params,
+static int mcp_initialize(const McpConfig *cfg, const JsonValue *id, const JsonValue *params,
                           McpRunTool run_tool, FILE *out, Diag *io_diag) {
+  (void)cfg;
   (void)run_tool;
   if (json_get_string(json_member(params, "protocolVersion")) == NULL)
     return send_error_raw(out, id, RPC_BAD_PARAMS, "Invalid params", io_diag);
   return send_raw_result(out, id, MCP_INIT_RESULT, io_diag);
 }
 
-static int mcp_ping(const JsonValue *id, const JsonValue *params,
+static int mcp_ping(const McpConfig *cfg, const JsonValue *id, const JsonValue *params,
                     McpRunTool run_tool, FILE *out, Diag *io_diag) {
+  (void)cfg;
   (void)params;
   (void)run_tool;
   return send_raw_result(out, id, "{}", io_diag);
 }
 
-static int mcp_tools_list(const JsonValue *id, const JsonValue *params,
+static int mcp_tools_list(const McpConfig *cfg, const JsonValue *id, const JsonValue *params,
                           McpRunTool run_tool, FILE *out, Diag *io_diag) {
   (void)params;
   (void)run_tool;
-  return send_raw_result(out, id, MCP_TOOLS_RESULT, io_diag);
+  return send_raw_result(out, id, cfg->allow_path ? MCP_TOOLS_RESULT : MCP_TOOLS_RESULT_NO_PATH, io_diag);
 }
 
-static int mcp_call(const JsonValue *id, const JsonValue *params,
+static int mcp_call(const McpConfig *cfg, const JsonValue *id, const JsonValue *params,
                     McpRunTool run_tool, FILE *out, Diag *io_diag) {
   const char *name;
   const McpToolRow *row;
@@ -317,7 +342,7 @@ static int mcp_call(const JsonValue *id, const JsonValue *params,
     return send_error_raw(out, id, RPC_BAD_PARAMS, "Invalid params", io_diag);
   name = json_get_string(json_member(params, "name"));
   row = name != NULL ? find_tool(name) : NULL;
-  if (row == NULL || !read_args(row, json_member(params, "arguments"), &args))
+  if (row == NULL || !read_args(cfg, row, json_member(params, "arguments"), &args))
     return send_error_raw(out, id, RPC_BAD_PARAMS, "Invalid params", io_diag);
   capture = open_memstream(&text, &len);
   err_capture = open_memstream(&err_text, &err_len);
@@ -336,7 +361,7 @@ static int mcp_call(const JsonValue *id, const JsonValue *params,
   return ok;
 }
 
-typedef int (*McpMethod)(const JsonValue *id, const JsonValue *params,
+typedef int (*McpMethod)(const McpConfig *cfg, const JsonValue *id, const JsonValue *params,
                          McpRunTool run_tool, FILE *out, Diag *io_diag);
 
 static const struct {
@@ -372,7 +397,8 @@ static int id_ok(const JsonValue *id) {
   return id->kind == JSON_NUMBER && id_int_ok(id->text, id->len);
 }
 
-static int mcp_message(const char *line, size_t len, McpRunTool run_tool, FILE *out, Diag *io_diag) {
+static int mcp_message(const McpConfig *cfg, const char *line, size_t len, McpRunTool run_tool, FILE *out,
+                       Diag *io_diag) {
   Arena req;
   Diag pdiag;
   JsonValue msg;
@@ -413,13 +439,25 @@ static int mcp_message(const char *line, size_t len, McpRunTool run_tool, FILE *
   for (i = 0; i < n; i++) {
     size_t mlen = strlen(MCP_METHODS[i].name);
     if (mlen == method->len && memcmp(MCP_METHODS[i].name, method->text, method->len) == 0) {
-      ok = MCP_METHODS[i].fn(id, params, run_tool, out, io_diag);
+      ok = MCP_METHODS[i].fn(cfg, id, params, run_tool, out, io_diag);
       arena_release(&req);
       return ok;
     }
   }
   ok = send_error_raw(out, id, RPC_NO_METHOD, "Method not found", io_diag);
   arena_release(&req);
+  return ok;
+}
+
+int mcp_handle(const McpConfig *cfg, const char *msg, size_t len, McpRunTool run_tool, FILE *out) {
+  static const McpConfig default_cfg = {0};
+  const McpConfig *use = cfg != NULL ? cfg : &default_cfg;
+  Diag io_diag;
+  int ok;
+  diag_init(&io_diag);
+  ok = mcp_message(use, msg, len, run_tool, out, &io_diag);
+  if (!ok)
+    diag_print(&io_diag, stderr);
   return ok;
 }
 
@@ -441,6 +479,7 @@ static int read_line(FILE *in, char *buf, size_t *out_len, int *out_over) {
 }
 
 int mcp_serve(FILE *in, FILE *out, McpRunTool run_tool) {
+  static const McpConfig cfg = {1};
   Diag io_diag;
   char *line = malloc(MCP_LINE_MAX_BYTES);
   size_t len = 0;
@@ -459,7 +498,7 @@ int mcp_serve(FILE *in, FILE *out, McpRunTool run_tool) {
     }
     if (len == 0)
       continue;
-    ok = mcp_message(line, len, run_tool, out, &io_diag);
+    ok = mcp_message(&cfg, line, len, run_tool, out, &io_diag);
   }
   free(line);
   if (ok && ferror(in)) {

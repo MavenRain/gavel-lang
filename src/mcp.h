@@ -28,6 +28,14 @@ typedef struct {
 
 typedef int (*McpRunTool)(McpTool tool, const McpArgs *args, FILE *out, FILE *err);
 
+typedef struct {
+  int allow_path;
+} McpConfig;
+
+/* Handles one JSON-RPC message of LEN bytes and writes 0 (notification) or
+   1 NDJSON reply line to OUT. Returns 1 on success, 0 on write failure. */
+int mcp_handle(const McpConfig *cfg, const char *msg, size_t len, McpRunTool run_tool, FILE *out);
+
 int mcp_serve(FILE *in, FILE *out, McpRunTool run_tool);
 
 #endif
