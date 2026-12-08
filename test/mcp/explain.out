@@ -1,0 +1,5 @@
+{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"USAGE: Correct the command line. The usage line shows the permitted forms.\n","type":"text"}],"isError":false}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"REFUSE_DEADLINE: Change the Params so that the prOrder field checks: prStampEnd < prRelease.\n","type":"text"}],"isError":false}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"IO_SIZE: Decrease the size of the input file.\n","type":"text"}],"isError":false}}
+{"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"","type":"text"},{"text":"langc: USAGE: -: 'NOPE' is not a code of src/front/codes.c\n","type":"text"}],"isError":true}}
+{"id":5,"jsonrpc":"2.0","result":{"content":[{"text":"","type":"text"},{"text":"langc: USAGE: -: '' is not a code of src/front/codes.c\n","type":"text"}],"isError":true}}

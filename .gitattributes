@@ -1,0 +1,1 @@
+test/mcp/crlf.in -text whitespace=cr-at-eol

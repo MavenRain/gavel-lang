@@ -8,6 +8,7 @@
 #include "front/front.h"
 #include "front/lexer.h"
 #include "front/parser.h"
+#include "front/plantab.h"
 
 /* checked parses TEXT with ORIGIN and checks it in MODE. A domain row is
    trusted text in kit mode; a guest row (orbit-lang S3) is program text in
@@ -206,6 +207,55 @@ static int check_s16_front(void) {
   ok &= run_check_case("def domBad : Flag := 1\n",
                        "def a : Nat := 1\n",
                        CHECK_KIT, "TYPE_MISMATCH", "Flag", "Nat", span_make(0, 0, 0, 0), 1u, 0u, 0);
+  return ok;
+}
+
+/* S17: the static PLAN tables of src/front/plantab.c. Each helper counts the
+ * rows that have the given id or name. */
+static size_t law_id_count(const char *id) {
+  size_t i, same = 0;
+  for (i = 0; i < law_count(); i++) same += strcmp(law_row(i)->id, id) == 0;
+  return same;
+}
+
+static size_t base_name_count(const char *name) {
+  size_t i, same = 0;
+  for (i = 0; i < base_count(); i++) same += strcmp(base_row(i)->name, name) == 0;
+  return same;
+}
+
+static int law_row_ok(size_t i, size_t kinds[4]) {
+  const LawRow *row = law_row(i);
+  if (row == NULL || row->id == NULL || row->statement == NULL || row->kind_text == NULL || row->how == NULL)
+    return 0;
+  kinds[row->kind]++;
+  return law_id_count(row->id) == 1 && law_find(row->id) == row &&
+         (row->proofs != NULL) == (row->kind == LAW_DISCHARGED) &&
+         (row->proofs == NULL || row->proofs[0] != NULL);
+}
+
+static int base_row_ok(size_t i, size_t sorts[2]) {
+  const BaseRow *row = base_row(i);
+  if (row == NULL || row->name == NULL)
+    return 0;
+  sorts[row->sort]++;
+  return base_name_count(row->name) == 1;
+}
+
+static int check_s17_plantab(void) {
+  size_t kinds[4] = {0, 0, 0, 0};
+  size_t sorts[2] = {0, 0};
+  size_t i;
+  int ok = law_count() == GAVEL_LAWS_TOTAL && base_count() == 31;
+  for (i = 0; i < law_count(); i++) ok &= law_row_ok(i, kinds);
+  for (i = 0; i < base_count(); i++) ok &= base_row_ok(i, sorts);
+  ok &= kinds[LAW_DISCHARGED] == GAVEL_LAWS_DISCHARGED && kinds[LAW_ASSUMED] == GAVEL_LAWS_ASSUMED &&
+        kinds[LAW_AT_TARGET] == GAVEL_LAWS_AT_TARGET && kinds[LAW_EXTERNAL] == GAVEL_LAWS_EXTERNAL;
+  ok &= sorts[BASE_TYPE] == 21 && sorts[BASE_OP] == 10;
+  ok &= law_row(law_count()) == NULL && base_row(base_count()) == NULL;
+  ok &= law_find("P1") == law_row(0) && law_find("ZZ") == NULL && law_find("") == NULL &&
+        law_find("p1") == NULL && law_find(NULL) == NULL;
+  if (!ok) fputs("FAIL plantab: the law rows or the base rows differ from PLAN sections 4 and 6\n", stderr);
   return ok;
 }
 
@@ -1101,6 +1151,8 @@ int main(void) {
   ok &= guest("def pairUse : Unit := pairCheckC", "REFUSE_WORD");
   /* S16: fix-hint table, spans, expected/found, law_field clear and progress. */
   ok &= check_s16_front();
+  /* S17: the law rows and base names of src/front/plantab.c. */
+  ok &= check_s17_plantab();
   if (ok) puts("domain regressions: passed");
   return ok ? 0 : 1;
 }

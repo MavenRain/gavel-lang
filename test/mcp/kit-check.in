@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check","arguments":{"source":"def x : Nat := 1\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check","arguments":{"source":"def one : Size := sz0\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"ping"}

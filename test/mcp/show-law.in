@@ -1,0 +1,6 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"show-law"}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"show-law","arguments":{"law":"P1"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"show-law","arguments":{"law":"P2"}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"show-law","arguments":{"law":"A4"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"show-law","arguments":{"law":"ZZ"}}}
+{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"show-law","arguments":{"law":""}}}

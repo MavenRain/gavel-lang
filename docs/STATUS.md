@@ -338,7 +338,46 @@ pending). The next slice is S9: the Wasm module with the prelude.
   `parser.c`, `check.c`, `checkjson.c`, `main.c`, 352 ps samples, 0 guard
   events, `78.0 s` children CPU): `14/14` KILLED, `0` LIVE, controls `m00`
   PASS and `m99` KILLED.
-- The gate (S16, 60 kept lines, `W/s16/gate-s16-u4-want.txt` `f40885d9`,
+- S17: A4 `langc [--kit] mcp` and authoring CLI verbs (`docs/MCP.md`,
+  `docs/host/README.md`, `Q-S17-1..4 (a)`, `D-S17-5..9`, keeping `OI-39`,
+  `OI-47`, `OI-48` OPEN and section 6 counts `10/13/2/6 = 31` unchanged):
+  adds static PLAN tables `src/front/plantab.{h,c}` (31 verbatim section 6 law
+  rows, 10 DISCHARGED proof declaration lists approved as written by the USER
+  in S17 s5, 31 section 4 base names), stdio JSON-RPC 2.0 NDJSON server
+  `src/mcp.{h,c}` (`_POSIX_C_SOURCE 200809L` for `open_memstream`, protocol pin
+  `2025-11-25`, `serverInfo` `gavel-lang`/`S17`, 1 MiB line cap, 16 MiB request
+  arena, 256 MiB reply arena, RFC 8785 JCS reply lines via `out_line`,
+  stateless lifecycle, batch arrays and invalid ids refused with `-32600`, 5
+  tools `check`, `fmt`, `explain`, `list-base`, `show-law` with
+  `additionalProperties: false` and `path` XOR `source`, `isError` + optional
+  stderr content item 2), and CLI verbs `langc [--kit] explain CODE`,
+  `list-base`, `show-law [LAW]`, and `mcp` (`SIGPIPE` ignored, exit `0`/`2`) in
+  `src/main.c`; wires `plantab.c` into `FRONT`, `mcp.c` into `SRC`, and
+  `build/mcptool` into `Makefile`; records MCP `2026-07-28` as an open item in
+  `docs/MCP.md`. `test/fronttool.c` adds `check_s17_plantab`; `test/mcptool.c`
+  checks 9 golden `test/mcp/*.{in,out}` pairs (18 files) and `--write-errors`
+  (0/2/2); `test/gate.sh` adds 9 kept lines (`mcp rows: 9 checked`,
+  `mcp negatives: 4 checked`, `mcp tools: 5 checked`, `mcp long line: 2
+  checked`, `mcp arena line: 1 checked`, `mcp write errors: 3 checked`,
+  `explain codes: 71 checked`, `law rows: 31 checked`, `base names: 31
+  checked`, plus 5 CLI usage refusals; solo S17 block on R: `2.037 s` CPU,
+  `< 5 s` target, `solo_fail=0`). `5a840e3` baseline gate (`D-S17-9`):
+  `EXIT 0`, `guard none`, `0 B` mkerr, 60 kept lines identical to
+  `W/s16/gate-s16-u4-want.txt` (`f40885d9`), `1178.1 s` children CPU (`913.2 u
+  + 264.8 s`, within `1320 s` budget), `1309.8 s` wall, `1161056 KiB` peak tree
+  RSS (`4392` samples). Full u4 gate GREEN (`make -B check` under 4 GiB
+  fail-closed RSS guard): `EXIT 0`, `guard none`, `0 B` mkerr, 69 kept lines
+  (`W/s17/gate-s17-u4-want.txt` `052fabca`, diff vs baseline adds only the 9
+  S17 lines), 0 failures, 0 warnings (`make check-clang` rc 0), `1107.5 s`
+  children CPU (`873.4 u + 234.1 s`, within `1320 s` budget), `1170.5 s` wall,
+  `1336992 KiB` (`1.28 GiB`) peak tree RSS (`4054` samples), `build/langc`
+  `71d58f20`, `build/fronttool` `f03baeb0`, `build/mcptool` `4f8e1180`
+  (`W/s17/u4-bins.sha1` `9e2a4c3c`). Copy-tree mutants (u5,
+  `W/s17/u5/u5-results.tsv` `d271b795`, `W/s17/u5-REPORT.md` `3570b503`, 25
+  single-site mutants `M01..M25` across `mcp.h`, `mcp.c`, `main.c`,
+  `plantab.c`, 401 ps samples, 0 guard events, `78.0 s` children CPU):
+  `25/25` KILLED, `0` LIVE, controls `m00` PASS and `m99` KILLED.
+- The gate (S17, 69 kept lines, `W/s17/gate-s17-u4-want.txt` `052fabca`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
@@ -358,14 +397,17 @@ pending). The next slice is S9: the Wasm module with the prelude.
   6 honest and 17 fault gaveld member cases with 0 mismatches, 48 fmt
   idempotent checks, 5 fmt golden texts, 1 fmt not-canonical check, 1 fmt
   usage check, 10 fmt same-ir checks, 18 json rows, 13 of 13 json refusal
-  codes, 5 json usage rows, 3 check-json write-error rows, 47 differential
+  codes, 5 json usage rows, 3 check-json write-error rows, 9 mcp golden
+  rows, 4 mcp negative checks, 5 mcp tools checks, 2 mcp long-line checks,
+  1 mcp arena-line check, 3 mcp write-error rows, 71 explain codes, 31 law
+  rows (plus 10 DISCHARGED proof checks), 31 base names, 47 differential
   and 7 golden slot rows with 0 mismatches (17 abi, 6 ir and 2 locals rows);
   the review, domain and path regressions. Each differential module passes
   `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S17 to S22: A3 to A7 and the close.
+1. S18 to S22: `langc serve` (x402), A3, A5 to A7, B1 to B4, and the close.
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -388,7 +430,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
    forms and `langc fmt` (`src/front/fmt.{h,c}`, `test/fmt/`, 5 gate lines,
    `Q-S15-1..6`). S16 adds A2 `langc check --json` (`src/front/codes.{h,c}`,
    `src/front/checkjson.{h,c}`, `test/json/`, `docs/CHECK-JSON.md`, 4 gate
-   lines, `Q-S16-1..6`). S17 comes next.
+   lines, `Q-S16-1..6`). S17 adds A4 `langc mcp` and authoring CLI verbs
+   (`src/front/plantab.{h,c}`, `src/mcp.{h,c}`, `test/mcptool.c`,
+   `test/mcp/`, `docs/MCP.md`, 9 gate lines, `Q-S17-1..4`, `D-S17-5..9`).
+   S18 comes next.
 
 ## Known limits
 

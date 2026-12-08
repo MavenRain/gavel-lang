@@ -1,0 +1,5 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fmt","arguments":{"path":"examples/universes.lang"}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fmt","arguments":{"source":"def  one :  Size  :=  sz0\n"}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"fmt","arguments":{"source":"def ("}}}
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"fmt","arguments":{"path":"test/mcp/no-such-file.lang"}}}
+{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"fmt","arguments":{"source":"def one : Size := \u0001\n"}}}

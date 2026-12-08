@@ -10,9 +10,10 @@ TinyCC builds it.
 These files make the language and its Wasm target:
 
 - the front end: `src/front/` (including `codes.c`, `codes.h`, `checkjson.c`,
-  `checkjson.h`, `fmt.c`, `fmt.h`, `report.c`, `report.h`, `noir.c`, `noir.h`,
-  `tfhe.c`, `tfhe.h`, `bristol.c`, `bristol.h`), `src/ir.h`, `src/target.h`,
-  `src/jsonout.c`, `src/jsonout.h` and `src/main.c`
+  `checkjson.h`, `plantab.c`, `plantab.h`, `fmt.c`, `fmt.h`, `report.c`,
+  `report.h`, `noir.c`, `noir.h`, `tfhe.c`, `tfhe.h`, `bristol.c`,
+  `bristol.h`), `src/ir.h`, `src/target.h`, `src/jsonout.c`, `src/jsonout.h`,
+  `src/mcp.c`, `src/mcp.h` and `src/main.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` (`domain/domain.lang`,
   `domain/t1.lang`, `domain/wrk.lang`) and `gen/`
@@ -24,22 +25,22 @@ These files make the language and its Wasm target:
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/engine/`, `test/gaveld/`, `test/demo/`,
   `test/report/`, `test/noir/`, `test/tfhe/`, `test/bristol/`,
-  `test/fmt/`, `test/json/`, `test/review.sh`, `test/fronttool.c`,
-  `test/pathtool.c`, `test/notraptool.c`, `test/enginetool.c`,
-  `test/reporttool.c`, `test/jsontool.c`, `test/tfhetool.c`,
-  `test/bristoltool.c`, `test/wrktool.c`, `test/membertool.c` and
-  `test/cryptotool.c`
+  `test/fmt/`, `test/json/`, `test/mcp/`, `test/review.sh`,
+  `test/fronttool.c`, `test/pathtool.c`, `test/notraptool.c`,
+  `test/enginetool.c`, `test/reporttool.c`, `test/jsontool.c`,
+  `test/tfhetool.c`, `test/bristoltool.c`, `test/wrktool.c`,
+  `test/membertool.c`, `test/mcptool.c` and `test/cryptotool.c`
 - the T2 Noir packages (S12, S13 `TFHE_LWE_*`): `noir/gavel/` (the
   `langc noir` text of `test/noir/auction.lang`), `noir/elig/`,
   `noir/outcome/` and `noir/share/` (`nargo` tests and KAT files)
 - the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
   run in the S3 gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
-- the host, report, Noir, TFHE, Bristol, WRK and check-JSON docs:
+- the host, report, Noir, TFHE, Bristol, WRK, check-JSON and MCP docs:
   `docs/host/README.md`, `docs/host/CAPABILITY.md`, `docs/REPORT-JSON.md`,
   `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md`,
-  `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md`, `docs/CHECK-JSON.md`
-  and `formers/tcc-wasm.md`
+  `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md`, `docs/CHECK-JSON.md`,
+  `docs/MCP.md` and `formers/tcc-wasm.md`
 
 ## Build
 
@@ -55,13 +56,13 @@ make check-member-full
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
 `build/domain.c`. Then it builds `build/langc` (with `-Ihost` for the
 JCS/JSON layer), `build/reporttool`, `build/jsontool`, `build/tfhetool`,
-`build/bristoltool` and the front, path, notrap and crypto tools with
-`tcc -std=c99 -Wall -Werror`, and builds `build/enginetool`, `build/gaveld`,
-`build/wrktool` and `build/membertool` with
+`build/bristoltool`, `build/mcptool` and the front, path, notrap and crypto
+tools with `tcc -std=c99 -Wall -Werror`, and builds `build/enginetool`,
+`build/gaveld`, `build/wrktool` and `build/membertool` with
 `cc -std=c99 -O2 -Wall -Werror -Isrc -Ihost`
 (Q-S10-9 (a), Q-S14b-6 (a), Q-S14c-8 (a)). The domain is part of `build/langc`.
 `check-clang` checks all C sources (with `-Ihost` for `langc`, `jsontool`,
-`tfhetool`, the engine, `gaveld`, `bristoltool`, `wrktool` and `membertool`)
+`tfhetool`, the engine, `gaveld`, `wrktool` and `membertool`)
 with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 `check-member-full` compiles `domain/wrk.lang` and runs `build/membertool --full`
@@ -109,6 +110,10 @@ build/langc noir PROG
 build/langc tfhe PROG [--bids M] [--bits W]
 build/langc bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]
 build/langc fmt [--check] PROG
+build/langc explain CODE
+build/langc list-base
+build/langc show-law [LAW]
+build/langc mcp
 ```
 
 - `check` prints `ok`, or refuses the program. With `--json` (either
@@ -140,14 +145,31 @@ build/langc fmt [--check] PROG
   circuits with `REFUSE_BRISTOL`.
 - `fmt` prints the canonical text of `PROG` on stdout (see "Canonical
   text"). It does not modify `PROG`.
+- `explain CODE` prints `CODE: FIX` from the 71-row table in
+  `src/front/codes.c` (exact case-sensitive lookup; unknown `CODE` exits 2
+  with `USAGE`, `docs/MCP.md`).
+- `list-base` prints the 31 base type and operation names from `docs/PLAN.md`
+  section 4 (`NAME SORT KIND domain/domain.lang:LINE`) by parsing the embedded
+  domain (`src/front/plantab.c`, `docs/MCP.md`).
+- `show-law [LAW]` prints all 31 verbatim law rows from `docs/PLAN.md`
+  section 6, or one row followed (for the 10 `DISCHARGED` rows) by its proof
+  declarations extracted from the embedded domain (unknown `LAW` exits 2 with
+  `USAGE`, `docs/MCP.md`).
+- `mcp` runs the stdio JSON-RPC 2.0 NDJSON MCP server (`docs/MCP.md`, protocol
+  pin `2025-11-25`, 5 tools `check`, `fmt`, `explain`, `list-base`,
+  `show-law`, RFC 8785 JCS lines, `SIGPIPE` ignored).
 
-The exit status is 0 for success, 1 for a refused program, a non-canonical
-`fmt --check` input, or a failed write on `report`, `noir`, `tfhe` or
-`bristol`, and 2 for a usage, input IO, OOM, `fmt` write error, or
-`check --json` write error. A diagnostic on stderr has the form
+The exit status is 0 for success (including `mcp` stdin EOF), 1 for a refused
+program, a non-canonical `fmt --check` input, or a failed write on `report`,
+`noir`, `tfhe` or `bristol`, and 2 for a usage error (including unknown
+`explain` code or `show-law` id), input IO, OOM, `SIGPIPE`/write/read error on
+`mcp`, `fmt` write error, `check --json` write error, or write error on
+`explain`, `list-base` or `show-law`. A diagnostic on stderr has the form
 `langc: CODE: DEF: message` (except `fmt --check`, which prints
-`PROG:LINE: not canonical`, and `check --json` exit 1, which writes the
-diagnostic only in the JSON line on stdout with empty stderr).
+`PROG:LINE: not canonical`, `check --json` exit 1, which writes the
+diagnostic only in the JSON line on stdout with empty stderr, and `mcp` tool
+errors, which return `isError: true` with an optional second text item in the
+JSON-RPC reply).
 
 ### JSON check output
 
@@ -534,7 +556,8 @@ TCP loopback harness for `build/gaveld member`:
 shows the S3 lines and counts plus the S10 engine, `gaveld` and demo
 lines, the S11 report lines, the S12 Noir lines, the S13 TFHE/share
 lines, the S14 Bristol lines, the S14b WRK lines, the S14c `gaveld` member
-line, the S15 `fmt` lines and the S16 `check --json` lines. `docs/STATUS.md`
+line, the S15 `fmt` lines, the S16 `check --json` lines and the S17 `mcp` /
+authoring CLI lines. `docs/STATUS.md`
 (Implemented) gives all counts of today:
 
 | Line | What the gate does |
@@ -588,6 +611,15 @@ line, the S15 `fmt` lines and the S16 `check --json` lines. `docs/STATUS.md`
 | `json codes: 13 of 13` | all 12 section 7 check refusal codes plus `REFUSE_CELL` appear in `test/json/expect.txt` with non-null `"fix"` strings in their golden `.json` files |
 | `json usage: 5 checked` | 4 bad `check --json` CLI invocations (`USAGE`) and 1 missing file (`IO`) exit 2 with empty stdout and matching stderr prefix |
 | `check json write errors: 3 checked` | `build/reporttool --check-json` checks `langc check --json` on `test/report/params.lang` with writable stdout (exit 0), read-only stdout (exit 2) and a closed pipe (exit 2) |
+| `mcp rows: 9 checked` | `build/mcptool test/mcp/*.in` matches all 9 golden MCP exchanges (`check`, `crlf`, `errors`, `explain`, `fmt`, `kit-check`, `lifecycle`, `list-base`, `show-law`) with exit 0 and empty stderr |
+| `mcp negatives: 4 checked` | `build/mcptool` refuses a modified `.out`, a missing `.out`, an empty row list (exit 2), and non-empty stderr from `langc` |
+| `mcp tools: 5 checked` | `tools/list` returns the exact 5 tools in fixed order (`check`, `fmt`, `explain`, `list-base`, `show-law`) on one JCS line with empty stderr |
+| `mcp long line: 2 checked` | `langc mcp` serves a `1048576`-byte line (`1 MiB`) and refuses a `1048577`-byte line with `-32700` (`id: null`) then serves a subsequent `ping` |
+| `mcp arena line: 1 checked` | a `900001`-byte nested array line overflowing the `16 MiB` request arena returns `-32603` (`id: null`) and `langc mcp` serves a subsequent `ping` |
+| `mcp write errors: 3 checked` | `build/mcptool --write-errors build/langc` checks `langc mcp` with writable stdout (exit 0), read-only stdout (exit 2) and a closed pipe with `SIGPIPE=SIG_DFL` (exit 2) |
+| `explain codes: 71 checked` | `langc explain CODE` returns `CODE: ...` for all 71 codes in `src/front/codes.c` and exits 2 (`USAGE`) on `NO_SUCH_CODE` |
+| `law rows: 31 checked` | all 31 `langc show-law` rows match unique rows of `docs/PLAN.md` section 6, all 10 `DISCHARGED` proof declarations exist at their reported `domain/domain.lang` lines, and `ZZ` exits 2 (`USAGE`) |
+| `base names: 31 checked` | all 31 `langc list-base` rows match `docs/PLAN.md` sections 4.1 (21 types) and 4.2 (10 ops) and exist at their reported `domain/domain.lang` lines |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

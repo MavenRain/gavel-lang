@@ -6,13 +6,16 @@
 
 #include "front/check.h"
 #include "front/checkjson.h"
+#include "front/codes.h"
 #include "front/fmt.h"
 #include "front/front.h"
 #include "front/lower.h"
 #include "front/noir.h"
+#include "front/plantab.h"
 #include "front/report.h"
 #include "front/tfhe.h"
 #include "front/bristol.h"
+#include "mcp.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -28,6 +31,10 @@ typedef enum {
   CMD_TFHE,
   CMD_BRISTOL,
   CMD_FMT,
+  CMD_EXPLAIN,
+  CMD_LIST_BASE,
+  CMD_SHOW_LAW,
+  CMD_MCP,
 } Command;
 
 typedef struct {
@@ -40,6 +47,8 @@ typedef struct {
   int runtime;
   int json;
   int fmt_check; /* fmt --check (S15, Q-S15-2 (a)) */
+  const char *code; /* explain CODE (S17) */
+  const char *law;  /* show-law [LAW] (S17) */
   uint32_t tfhe_bids;
   uint32_t tfhe_bits;
   BristolKind bristol_kind;
@@ -63,6 +72,10 @@ static const struct {
   {"tfhe", CMD_TFHE},
   {"bristol", CMD_BRISTOL},
   {"fmt", CMD_FMT},
+  {"explain", CMD_EXPLAIN},
+  {"list-base", CMD_LIST_BASE},
+  {"show-law", CMD_SHOW_LAW},
+  {"mcp", CMD_MCP},
 };
 
 static int usage(FILE *err) {
@@ -76,6 +89,10 @@ static int usage(FILE *err) {
         "       langc [--kit] tfhe PROG [--bids M] [--bits W]\n"
         "       langc [--kit] bristol PROG [--kind auction|tally] [--params NAME] [--bids M] [--bits W]\n"
         "       langc [--kit] fmt [--check] PROG\n"
+        "       langc [--kit] explain CODE\n"
+        "       langc [--kit] list-base\n"
+        "       langc [--kit] show-law [LAW]\n"
+        "       langc [--kit] mcp\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n", err);
   return 2;
 }
@@ -226,11 +243,19 @@ static int parse_bristol_options(int argc, char **argv, Options *opt, Diag *diag
 }
 
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
+  int needs_prog;
   memset(opt, 0, sizeof *opt);
-  if (argc < 3 || !find_command(argv[1], &opt->command)) {
+  if (argc < 2 || !find_command(argv[1], &opt->command)) {
     return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
   }
-  opt->prog_path = argv[2];
+  needs_prog = opt->command != CMD_EXPLAIN
+            && opt->command != CMD_LIST_BASE
+            && opt->command != CMD_SHOW_LAW
+            && opt->command != CMD_MCP;
+  if (needs_prog && argc < 3) {
+    return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
+  }
+  opt->prog_path = argc >= 3 ? argv[2] : NULL;
   switch (opt->command) {
     case CMD_CHECK:
       /* check [--json] PROG (S16, Q-S16-3 (a)), or check PROG --json. */
@@ -270,6 +295,16 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       if (opt->prog_path[0] == '-') return diag_fail(diag, "USAGE", NULL, "fmt needs a program path, got '%s'", opt->prog_path);
       if (!opt->fmt_check && argc == 4 && strcmp(argv[3], "--check") == 0) opt->fmt_check = 1;
       return argc == 3 + opt->fmt_check ? 1 : diag_fail(diag, "USAGE", NULL, "fmt takes only --check and a program path");
+    case CMD_EXPLAIN:
+      opt->code = opt->prog_path;
+      return argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "explain takes one code");
+    case CMD_LIST_BASE:
+      return argc == 2 ? 1 : diag_fail(diag, "USAGE", NULL, "list-base takes no arguments");
+    case CMD_SHOW_LAW:
+      opt->law = opt->prog_path;
+      return argc <= 3 ? 1 : diag_fail(diag, "USAGE", NULL, "show-law takes at most one law id");
+    case CMD_MCP:
+      return argc == 2 ? 1 : diag_fail(diag, "USAGE", NULL, "mcp takes no arguments");
   }
   return 0;
 }
@@ -311,6 +346,10 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_TFHE:
     case CMD_BRISTOL:
     case CMD_FMT:
+    case CMD_EXPLAIN:
+    case CMD_LIST_BASE:
+    case CMD_SHOW_LAW:
+    case CMD_MCP:
       break;
   }
   out = fopen(opt->out_path, "wb");
@@ -378,6 +417,10 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
     case CMD_ABI:
     case CMD_BUILD:
     case CMD_FMT:
+    case CMD_EXPLAIN:
+    case CMD_LIST_BASE:
+    case CMD_SHOW_LAW:
+    case CMD_MCP:
       break;
   }
   return run_target(opt, &machine, diag);
@@ -397,28 +440,45 @@ static size_t first_diff_line(const char *text, size_t len, const FmtText *canon
    With --check it prints nothing when the file is canonical, else
    `PROG:LINE: not canonical` on stderr at the first line that differs
    (exit 1). */
+static int fmt_canon(Arena *arena, const char *path, const char *text, size_t len, FmtText *out, Diag *diag) {
+  TokenList toks;
+  DeclList decls = {0};
+  if (!lex_source(arena, path, text, len, &toks, diag)) return 1;
+  if (!parse_source(arena, path, ORIGIN_PROGRAM, &toks, &decls, diag)) return 1;
+  fmt_text_init(out, arena);
+  if (!fmt_program(out, decls.items, decls.count, &toks)) {
+    return diag_fail(diag, "OOM", NULL, "no memory for the canonical text of %s", path) + 2;
+  }
+  if (!fmt_validate(out, path, diag)) return strcmp(diag->code, "OOM") == 0 ? 2 : 1;
+  return 0;
+}
+
+static int fmt_text(Arena *arena, FILE *out, const char *path, const char *text, size_t len, Diag *diag) {
+  FmtText canon;
+  int rc = fmt_canon(arena, path, text, len, &canon, diag);
+  size_t written;
+  if (rc != 0) return rc;
+  written = canon.len == 0 ? 0 : fwrite(canon.data, 1u, canon.len, out);
+  if (written != canon.len || fflush(out) != 0) return diag_fail(diag, "IO", NULL, "cannot write the canonical text") + 2;
+  return 0;
+}
+
+static int run_fmt_check(const Options *opt, Arena *arena, const char *text, size_t len, Diag *diag) {
+  FmtText canon;
+  int rc = fmt_canon(arena, opt->prog_path, text, len, &canon, diag);
+  size_t line;
+  if (rc != 0) return rc;
+  line = first_diff_line(text, len, &canon);
+  if (line != 0) fprintf(stderr, "%s:%zu: not canonical\n", opt->prog_path, line);
+  return line != 0;
+}
+
 static int run_fmt(const Options *opt, Arena *arena, Diag *diag) {
   char *text = NULL;
   size_t len = 0;
   if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
-  TokenList toks;
-  DeclList decls = {0};
-  if (!lex_source(arena, opt->prog_path, text, len, &toks, diag)) return 1;
-  if (!parse_source(arena, opt->prog_path, ORIGIN_PROGRAM, &toks, &decls, diag)) return 1;
-  FmtText out;
-  fmt_text_init(&out, arena);
-  if (!fmt_program(&out, decls.items, decls.count, &toks)) {
-    return diag_fail(diag, "OOM", NULL, "no memory for the canonical text of %s", opt->prog_path) + 2;
-  }
-  if (!fmt_validate(&out, opt->prog_path, diag)) return strcmp(diag->code, "OOM") == 0 ? 2 : 1;
-  if (opt->fmt_check) {
-    size_t line = first_diff_line(text, len, &out);
-    if (line != 0) fprintf(stderr, "%s:%zu: not canonical\n", opt->prog_path, line);
-    return line != 0;
-  }
-  size_t written = out.len == 0 ? 0 : fwrite(out.data, 1, out.len, stdout);
-  if (written != out.len || fflush(stdout) != 0) return diag_fail(diag, "IO", NULL, "cannot write the canonical text") + 2;
-  return 0;
+  return opt->fmt_check ? run_fmt_check(opt, arena, text, len, diag)
+                        : fmt_text(arena, stdout, opt->prog_path, text, len, diag);
 }
 
 static int is_oom_diag(const Diag *d) {
@@ -442,6 +502,21 @@ static int ignore_sigpipe(Diag *diag, const char *def) {
   return 1;
 }
 
+static int check_json_text(Arena *arena, FILE *out, const char *path,
+                           const char *text, size_t len, CheckMode mode, Diag *diag) {
+  DeclList decls;
+  Machine machine;
+  CheckProgress progress = {0};
+  Diag check_diag;
+  int ok;
+  diag_init(&check_diag);
+  ok = front_load(arena, path, text, len, &decls, &check_diag);
+  if (ok) ok = check_program_progress(arena, &decls, &machine, &check_diag, mode, &progress);
+  if (!ok && is_oom_diag(&check_diag)) return copy_oom_diag(diag, &check_diag);
+  if (!check_json_write(arena, out, path, ok ? NULL : &check_diag, &progress, diag)) return 2;
+  return ok ? 0 : 1;
+}
+
 /* langc [--kit] check --json PROG (S16, Q-S16-1..4 (a)): writes one RFC 8785
    (JCS) JSON line to stdout on accept (exit 0) or lex/parse/check refusal
    (exit 1, empty stderr). USAGE, IO, IO_SIZE, OOM and stdout write errors
@@ -449,19 +524,178 @@ static int ignore_sigpipe(Diag *diag, const char *def) {
 static int run_check_json(const Options *opt, Arena *arena, Diag *diag) {
   char *text = NULL;
   size_t len = 0;
-  DeclList decls;
-  Machine machine;
-  CheckProgress progress = {0};
-  Diag check_diag;
-  int ok;
   if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
-  diag_init(&check_diag);
-  ok = front_load(arena, opt->prog_path, text, len, &decls, &check_diag);
-  if (ok) ok = check_program_progress(arena, &decls, &machine, &check_diag, opt->mode, &progress);
-  if (!ok && is_oom_diag(&check_diag)) return copy_oom_diag(diag, &check_diag);
   if (!ignore_sigpipe(diag, "check")) return 2;
-  if (!check_json_write(arena, stdout, opt->prog_path, ok ? NULL : &check_diag, &progress, diag)) return 2;
-  return ok ? 0 : 1;
+  return check_json_text(arena, stdout, opt->prog_path, text, len, opt->mode, diag);
+}
+
+static int run_explain(FILE *out, const char *code, Diag *diag) {
+  const char *fix = code_fix(code);
+  if (fix == NULL)
+    return diag_fail(diag, "USAGE", NULL, "'%s' is not a code of src/front/codes.c", code) + 2;
+  if (fprintf(out, "%s: %s\n", code, fix) < 0 || fflush(out) != 0)
+    return diag_fail(diag, "IO", NULL, "cannot write explanation") + 2;
+  return 0;
+}
+
+static int load_embedded_domain(Arena *arena, DeclList *decls, Diag *diag) {
+  return front_load_domain(arena, "domain/domain.lang", "", "", 0u, decls, diag);
+}
+
+static int find_decl_index(const DeclList *decls, const char *name, size_t *out) {
+  size_t i;
+  for (i = 0; i < decls->count; i++) {
+    if (strcmp(decls->items[i].name, name) == 0) {
+      *out = i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static const char *decl_kind_name(DeclKind kind) {
+  switch (kind) {
+    case DECL_DEF: return "def";
+    case DECL_AXIOM: return "axiom";
+    case DECL_FAMILY: return "family";
+    case DECL_COFAMILY: return "cofamily";
+  }
+  return "def";
+}
+
+static const char *base_sort_name(BaseSort sort) {
+  switch (sort) {
+    case BASE_TYPE: return "type";
+    case BASE_OP: return "op";
+  }
+  return "type";
+}
+
+static int run_list_base(Arena *arena, FILE *out, Diag *diag) {
+  DeclList decls;
+  size_t i;
+  size_t n = base_count();
+  if (!load_embedded_domain(arena, &decls, diag))
+    return 2;
+  for (i = 0; i < n; i++) {
+    const BaseRow *row = base_row(i);
+    size_t idx = 0;
+    const Decl *d;
+    if (!find_decl_index(&decls, row->name, &idx))
+      return diag_fail(diag, "INTERNAL", NULL, "missing domain declaration '%s'", row->name) + 2;
+    d = &decls.items[idx];
+    if (fprintf(out, "%s %s %s domain/domain.lang:%d\n",
+                row->name, base_sort_name(row->sort), decl_kind_name(d->kind), d->line) < 0)
+      return diag_fail(diag, "IO", NULL, "cannot write base names") + 2;
+  }
+  return fflush(out) == 0 ? 0 : diag_fail(diag, "IO", NULL, "cannot write base names") + 2;
+}
+
+static int print_proof_decl(Arena *arena, const DeclList *decls, const char *name, FILE *out, Diag *diag) {
+  size_t idx = 0;
+  FmtText text;
+  if (!find_decl_index(decls, name, &idx))
+    return diag_fail(diag, "INTERNAL", NULL, "missing domain declaration '%s'", name);
+  fmt_text_init(&text, arena);
+  fmt_decl(&text, decls->items, idx);
+  if (text.oom)
+    return diag_fail(diag, "OOM", NULL, "no memory for declaration '%s'", name);
+  if (fprintf(out, "-- %s (domain/domain.lang:%d)\n", name, decls->items[idx].line) < 0)
+    return diag_fail(diag, "IO", NULL, "cannot write law proof");
+  if ((text.len > 0 && fwrite(text.data, 1u, text.len, out) != text.len) || fputc('\n', out) == EOF)
+    return diag_fail(diag, "IO", NULL, "cannot write law proof");
+  return 1;
+}
+
+static int run_show_law_all(FILE *out, Diag *diag) {
+  size_t i;
+  size_t n = law_count();
+  for (i = 0; i < n; i++) {
+    const LawRow *row = law_row(i);
+    if (fprintf(out, "%s | %s | %s | %s\n", row->id, row->statement, row->kind_text, row->how) < 0)
+      return diag_fail(diag, "IO", NULL, "cannot write law rows") + 2;
+  }
+  return fflush(out) == 0 ? 0 : diag_fail(diag, "IO", NULL, "cannot write law rows") + 2;
+}
+
+static int run_show_law(Arena *arena, FILE *out, const char *law, Diag *diag) {
+  const LawRow *row;
+  DeclList decls;
+  size_t j;
+  if (law == NULL)
+    return run_show_law_all(out, diag);
+  row = law_find(law);
+  if (row == NULL)
+    return diag_fail(diag, "USAGE", NULL, "'%s' is not a law row of docs/PLAN.md section 6", law) + 2;
+  if (fprintf(out, "%s | %s | %s | %s\n", row->id, row->statement, row->kind_text, row->how) < 0)
+    return diag_fail(diag, "IO", NULL, "cannot write law row") + 2;
+  if (row->proofs == NULL)
+    return fflush(out) == 0 ? 0 : diag_fail(diag, "IO", NULL, "cannot write law row") + 2;
+  if (!load_embedded_domain(arena, &decls, diag))
+    return 2;
+  for (j = 0; row->proofs[j] != NULL; j++) {
+    if (!print_proof_decl(arena, &decls, row->proofs[j], out, diag))
+      return 2;
+  }
+  return fflush(out) == 0 ? 0 : diag_fail(diag, "IO", NULL, "cannot write law proof") + 2;
+}
+
+static CheckMode mcp_mode;
+
+static int mcp_check(Arena *arena, const McpArgs *args, FILE *out, Diag *diag) {
+  char *text = NULL;
+  size_t len = 0;
+  if (args->source != NULL)
+    return check_json_text(arena, out, "<source>", args->source, args->source_len, mcp_mode, diag);
+  if (!read_source(arena, args->path, &text, &len, diag))
+    return 2;
+  return check_json_text(arena, out, args->path, text, len, mcp_mode, diag);
+}
+
+static int mcp_fmt(Arena *arena, const McpArgs *args, FILE *out, Diag *diag) {
+  char *text = NULL;
+  size_t len = 0;
+  if (args->source != NULL)
+    return fmt_text(arena, out, "<source>", args->source, args->source_len, diag);
+  if (!read_source(arena, args->path, &text, &len, diag))
+    return 2;
+  return fmt_text(arena, out, args->path, text, len, diag);
+}
+
+static int mcp_tool(McpTool tool, const McpArgs *args, FILE *out, FILE *err) {
+  Arena arena;
+  Diag diag;
+  int status = 2;
+  diag_init(&diag);
+  arena_init(&arena, ARENA_LIMIT_BYTES);
+  switch (tool) {
+    case MCP_TOOL_CHECK:
+      status = mcp_check(&arena, args, out, &diag);
+      break;
+    case MCP_TOOL_FMT:
+      status = mcp_fmt(&arena, args, out, &diag);
+      break;
+    case MCP_TOOL_EXPLAIN:
+      status = run_explain(out, args->code, &diag);
+      break;
+    case MCP_TOOL_LIST_BASE:
+      status = run_list_base(&arena, out, &diag);
+      break;
+    case MCP_TOOL_SHOW_LAW:
+      status = run_show_law(&arena, out, args->law, &diag);
+      break;
+  }
+  arena_release(&arena);
+  if (status != 0 && diag.set)
+    diag_print(&diag, err);
+  return status;
+}
+
+static int run_mcp(const Options *opt, Diag *diag) {
+  if (!ignore_sigpipe(diag, "mcp"))
+    return 2;
+  mcp_mode = opt->mode;
+  return mcp_serve(stdin, stdout, mcp_tool);
 }
 
 int main(int argc, char **argv) {
@@ -473,11 +707,20 @@ int main(int argc, char **argv) {
     diag_print(&diag, stderr);
     return usage(stderr);
   }
+  if ((opt.command == CMD_EXPLAIN || opt.command == CMD_LIST_BASE || opt.command == CMD_SHOW_LAW) &&
+      !ignore_sigpipe(&diag, argv[1 + kit])) {
+    diag_print(&diag, stderr);
+    return 2;
+  }
   opt.mode = kit ? CHECK_KIT : CHECK_GUEST;
   Arena arena;
   arena_init(&arena, ARENA_LIMIT_BYTES);
-  int status = opt.command == CMD_FMT ? run_fmt(&opt, &arena, &diag)
+  int status = opt.command == CMD_MCP ? run_mcp(&opt, &diag)
+             : opt.command == CMD_FMT ? run_fmt(&opt, &arena, &diag)
              : opt.command == CMD_CHECK && opt.json ? run_check_json(&opt, &arena, &diag)
+             : opt.command == CMD_EXPLAIN ? run_explain(stdout, opt.code, &diag)
+             : opt.command == CMD_LIST_BASE ? run_list_base(&arena, stdout, &diag)
+             : opt.command == CMD_SHOW_LAW ? run_show_law(&arena, stdout, opt.law, &diag)
              : run(&opt, &arena, &diag);
   arena_release(&arena);
   if (status != 0 && diag.set) diag_print(&diag, stderr);

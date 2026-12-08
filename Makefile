@@ -6,13 +6,13 @@ TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
-FRONT = src/front/base.c src/front/codes.c src/front/lexer.c src/front/parser.c src/front/fmt.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
+FRONT = src/front/base.c src/front/codes.c src/front/plantab.c src/front/lexer.c src/front/parser.c src/front/fmt.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c
 # The JSON layer (S11, Q-S11-2 (a)): a port of ratify-lang 08cfe5d
 # (a copy of permit-lang). src/front/report.c writes the report lines.
 JSON = src/jsonout.c host/jsonin.c host/jcs.c
 REPORT = src/front/report.c src/front/checkjson.c src/front/noir.c src/front/tfhe.c src/front/bristol.c $(JSON)
-SRC = src/main.c $(FRONT) $(TARGET) $(REPORT)
+SRC = src/main.c src/mcp.c $(FRONT) $(TARGET) $(REPORT)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 NOTRAP_TOOL = test/notraptool.c
@@ -21,6 +21,8 @@ ENGINE_TOOL = test/enginetool.c host/engine.c host/wasmread.c
 # gaveld (S10 U2): the T1 host in replay mode, on the same engine.
 GAVELD = host/gaveld.c host/wrk_common.c host/wrk_net.c host/engine.c host/wasmread.c
 REPORT_TOOL = test/reporttool.c
+# The langc mcp row and write-error checks (S17).
+MCP_TOOL = test/mcptool.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
@@ -34,7 +36,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang check-member-full clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -91,6 +93,10 @@ build/membertool: $(MEMBER_TOOL) $(HEADERS)
 	mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Werror -Isrc -Ihost -o build/membertool $(MEMBER_TOOL)
 
+build/mcptool: $(MCP_TOOL)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/mcptool $(MCP_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -105,8 +111,9 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(BRISTOL_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(WRK_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(MEMBER_TOOL)
+	$(CC) $(CLANG_FLAGS) $(MCP_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

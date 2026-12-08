@@ -1,0 +1,13 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"gate","version":"0"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"ping"}
+{"jsonrpc":"2.0","id":3,"method":"tools/list"}
+{"jsonrpc":"2.0","id":"four","method":"ping","params":[]}
+{"jsonrpc":"2.0","id":9007199254740991,"method":"ping"}
+{"jsonrpc":"2.0","id":-9007199254740991,"method":"ping"}
+{"jsonrpc":"2.0","id":"a\u0000b","method":"ping"}
+{"jsonrpc":"2.0","method":"ping"}
+{"jsonrpc":"2.0","method":"tools/call","params":{"name":"explain","arguments":{"code":"USAGE"}}}
+{"jsonrpc":"2.0","method":"no/such/notification"}
+{"jsonrpc":"2.0","id":5,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}
+{"jsonrpc":"2.0","id":0,"method":"ping"}

@@ -1212,6 +1212,326 @@ echo "json usage: $json_usage checked"
 if ! build/reporttool --check-json build/langc test/report/params.lang; then
   fail=$((fail + 1))
 fi
+# S17 A4: `langc [--kit] mcp`, `explain`, `list-base`, `show-law` (Q-S17-1..4 (a)).
+if ! build/mcptool test/mcp/*.in; then
+  fail=$((fail + 1))
+fi
+
+mcp_root=$(pwd)
+mkdir -p "$tmp/mcp-neg/build"
+cp test/mcp/explain.in "$tmp/mcp-neg/bad.in"
+printf 'wrong\n' >"$tmp/mcp-neg/bad.out"
+cp test/mcp/explain.in "$tmp/mcp-neg/miss.in"
+rm -f "$tmp/mcp-neg/miss.out"
+cp test/mcp/explain.in "$tmp/mcp-neg/err.in"
+cp test/mcp/explain.out "$tmp/mcp-neg/err.out"
+printf '#!/bin/sh\necho "noise" >&2\nexec "%s/build/langc" "$@"\n' "$mcp_root" >"$tmp/mcp-neg/build/langc"
+chmod +x "$tmp/mcp-neg/build/langc"
+mcp_neg=0
+status=0
+build/mcptool "$tmp/mcp-neg/bad.in" >"$tmp/mcp-neg.out" 2>"$tmp/mcp-neg.err" || status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$tmp/mcp-neg.out" ] && rg -q -F "stdout is not equal to the .out file" "$tmp/mcp-neg.err"; then
+  mcp_neg=$((mcp_neg + 1))
+else
+  echo "FAIL mcp negative bad-out: exit $status: $(head -n 1 "$tmp/mcp-neg.err")"
+  fail=$((fail + 1))
+fi
+status=0
+build/mcptool "$tmp/mcp-neg/miss.in" >"$tmp/mcp-neg.out" 2>"$tmp/mcp-neg.err" || status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$tmp/mcp-neg.out" ] && rg -q -F "no .out file" "$tmp/mcp-neg.err"; then
+  mcp_neg=$((mcp_neg + 1))
+else
+  echo "FAIL mcp negative missing-out: exit $status: $(head -n 1 "$tmp/mcp-neg.err")"
+  fail=$((fail + 1))
+fi
+status=0
+build/mcptool >"$tmp/mcp-neg.out" 2>"$tmp/mcp-neg.err" || status=$?
+if [ "$status" -eq 2 ] && [ ! -s "$tmp/mcp-neg.out" ] && rg -q -F "FAIL mcp rows: no rows" "$tmp/mcp-neg.err"; then
+  mcp_neg=$((mcp_neg + 1))
+else
+  echo "FAIL mcp negative no-rows: exit $status: $(head -n 1 "$tmp/mcp-neg.err")"
+  fail=$((fail + 1))
+fi
+status=0
+(
+  cd "$tmp/mcp-neg"
+  "$mcp_root/build/mcptool" err.in
+) >"$tmp/mcp-neg.out" 2>"$tmp/mcp-neg.err" || status=$?
+if [ "$status" -eq 1 ] && [ ! -s "$tmp/mcp-neg.out" ] && rg -q -F "stderr is not empty" "$tmp/mcp-neg.err"; then
+  mcp_neg=$((mcp_neg + 1))
+else
+  echo "FAIL mcp negative stderr: exit $status: $(head -n 1 "$tmp/mcp-neg.err")"
+  fail=$((fail + 1))
+fi
+echo "mcp negatives: $mcp_neg checked"
+
+status=0
+printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | build/langc mcp >"$tmp/mcp-tools.out" 2>"$tmp/mcp-tools.err" || status=$?
+rg -o '"name":[^,}]+' "$tmp/mcp-tools.out" >"$tmp/mcp-tools.names" || true
+mcp_tools_got=$(tr '\n' ' ' <"$tmp/mcp-tools.names")
+mcp_tools_want='"name":"check" "name":"fmt" "name":"explain" "name":"list-base" "name":"show-law" '
+mcp_tools_lines=$(wc -l <"$tmp/mcp-tools.out")
+if [ "$status" -eq 0 ] && [ ! -s "$tmp/mcp-tools.err" ] && [ "$mcp_tools_lines" -eq 1 ] && rg -q -F '"tools":[' "$tmp/mcp-tools.out" && [ "$mcp_tools_got" = "$mcp_tools_want" ]; then
+  mcp_tools=5
+else
+  mcp_tools=0
+  echo "FAIL mcp tools: exit $status got [$mcp_tools_got]"
+  fail=$((fail + 1))
+fi
+echo "mcp tools: $mcp_tools checked"
+
+mcp_long=0
+awk 'BEGIN {
+  p = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+  pad = 1048576 - length(p)
+  s = ""
+  for (i = 0; i < 1024; i++) s = s " "
+  printf "%s", p
+  while (pad >= 1024) { printf "%s", s; pad -= 1024 }
+  while (pad > 0) { printf " "; pad-- }
+  printf "\n"
+}' </dev/null >"$tmp/mcp-long-ok.in"
+printf '{"id":1,"jsonrpc":"2.0","result":{}}\n' >"$tmp/mcp-long-ok.want"
+status=0
+build/langc mcp <"$tmp/mcp-long-ok.in" >"$tmp/mcp-long.out" 2>"$tmp/mcp-long.err" || status=$?
+if [ "$status" -eq 0 ] && [ ! -s "$tmp/mcp-long.err" ] && cmp -s "$tmp/mcp-long.out" "$tmp/mcp-long-ok.want"; then
+  mcp_long=$((mcp_long + 1))
+else
+  echo "FAIL mcp long line 1048576: exit $status"
+  fail=$((fail + 1))
+fi
+awk 'BEGIN {
+  p = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}"
+  pad = 1048577 - length(p)
+  s = ""
+  for (i = 0; i < 1024; i++) s = s " "
+  printf "%s", p
+  while (pad >= 1024) { printf "%s", s; pad -= 1024 }
+  while (pad > 0) { printf " "; pad-- }
+  printf "\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n"
+}' </dev/null >"$tmp/mcp-long-over.in"
+printf '{"error":{"code":-32700,"message":"Parse error"},"id":null,"jsonrpc":"2.0"}\n{"id":2,"jsonrpc":"2.0","result":{}}\n' >"$tmp/mcp-long-over.want"
+status=0
+build/langc mcp <"$tmp/mcp-long-over.in" >"$tmp/mcp-long.out" 2>"$tmp/mcp-long.err" || status=$?
+if [ "$status" -eq 0 ] && [ ! -s "$tmp/mcp-long.err" ] && cmp -s "$tmp/mcp-long.out" "$tmp/mcp-long-over.want"; then
+  mcp_long=$((mcp_long + 1))
+else
+  echo "FAIL mcp long line 1048577: exit $status"
+  fail=$((fail + 1))
+fi
+echo "mcp long line: $mcp_long checked"
+
+mcp_arena=0
+awk 'BEGIN {
+  c = ""
+  for (i = 0; i < 100; i++) c = c ",[]"
+  printf "[[]"
+  for (i = 0; i < 2999; i++) printf "%s", c
+  for (i = 0; i < 99; i++) printf ",[]"
+  printf "]\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n"
+}' </dev/null >"$tmp/mcp-arena.in"
+printf '{"error":{"code":-32603,"message":"Internal error"},"id":null,"jsonrpc":"2.0"}\n{"id":2,"jsonrpc":"2.0","result":{}}\n' >"$tmp/mcp-arena.want"
+status=0
+build/langc mcp <"$tmp/mcp-arena.in" >"$tmp/mcp-arena.out" 2>"$tmp/mcp-arena.err" || status=$?
+if [ "$status" -eq 0 ] && [ ! -s "$tmp/mcp-arena.err" ] && cmp -s "$tmp/mcp-arena.out" "$tmp/mcp-arena.want"; then
+  mcp_arena=1
+else
+  echo "FAIL mcp arena line: exit $status"
+  fail=$((fail + 1))
+fi
+echo "mcp arena line: $mcp_arena checked"
+
+if ! build/mcptool --write-errors build/langc; then
+  fail=$((fail + 1))
+fi
+
+awk -F'"' '/^  \{"[A-Z0-9_]+",/ { print $2 }' src/front/codes.c >"$tmp/mcp-codes.txt"
+mcp_exp=0
+while IFS= read -r ecode; do
+  status=0
+  build/langc explain "$ecode" >"$tmp/mcp-exp.out" 2>"$tmp/mcp-exp.err" || status=$?
+  mcp_exp_lines=$(wc -l <"$tmp/mcp-exp.out")
+  if [ "$status" -eq 0 ] && [ ! -s "$tmp/mcp-exp.err" ] && [ "$mcp_exp_lines" -eq 1 ] && rg -q "^${ecode}: .+" "$tmp/mcp-exp.out"; then
+    mcp_exp=$((mcp_exp + 1))
+  else
+    echo "FAIL explain code $ecode: exit $status"
+    fail=$((fail + 1))
+  fi
+done <"$tmp/mcp-codes.txt"
+status=0
+build/langc explain NO_SUCH_CODE >"$tmp/mcp-exp.out" 2>"$tmp/mcp-exp.err" || status=$?
+if [ "$status" -ne 2 ] || [ -s "$tmp/mcp-exp.out" ] || ! rg -q "^langc: USAGE: " "$tmp/mcp-exp.err"; then
+  echo "FAIL explain unknown: exit $status"
+  fail=$((fail + 1))
+fi
+if [ "$mcp_exp" -ne 71 ]; then
+  echo "FAIL explain codes count: $mcp_exp (want 71)"
+  fail=$((fail + 1))
+fi
+echo "explain codes: $mcp_exp checked"
+
+awk '/^## 6\./ { in6 = 1; next } /^## / && in6 { in6 = 0 } in6 && /^\| [A-Z][0-9]+ \| / { print }' docs/PLAN.md >"$tmp/mcp-plan-laws.txt"
+status=0
+build/langc show-law >"$tmp/mcp-laws.out" 2>"$tmp/mcp-laws.err" || status=$?
+mcp_laws=0
+if [ "$status" -ne 0 ] || [ -s "$tmp/mcp-laws.err" ]; then
+  echo "FAIL show-law: exit $status"
+  fail=$((fail + 1))
+else
+  mcp_laws=$(awk '
+    FNR == NR { plan[$0] = 1; nplan++; next }
+    {
+      wrapped = "| " $0 " |"
+      if (!(wrapped in plan) || (wrapped in seen)) { bad++; next }
+      seen[wrapped] = 1
+      ok++
+    }
+    END {
+      if (nplan != 31 || bad > 0 || ok != 31) print -1
+      else print ok
+    }
+  ' "$tmp/mcp-plan-laws.txt" "$tmp/mcp-laws.out")
+  if [ "$mcp_laws" -ne 31 ]; then
+    echo "FAIL law rows: PLAN match failed ($mcp_laws)"
+    fail=$((fail + 1))
+    mcp_laws=0
+  fi
+fi
+status=0
+build/langc show-law ZZ >"$tmp/mcp-law1.out" 2>"$tmp/mcp-law1.err" || status=$?
+if [ "$status" -ne 2 ] || [ -s "$tmp/mcp-law1.out" ] || ! rg -q "^langc: USAGE: " "$tmp/mcp-law1.err"; then
+  echo "FAIL show-law unknown: exit $status"
+  fail=$((fail + 1))
+fi
+mcp_dis=0
+: >"$tmp/mcp-proofs.txt"
+awk -F' \\| ' '$3 == "DISCHARGED" { print $1 }' "$tmp/mcp-laws.out" >"$tmp/mcp-dis.txt"
+while IFS= read -r lid; do
+  mcp_dis=$((mcp_dis + 1))
+  status=0
+  build/langc show-law "$lid" >"$tmp/mcp-law1.out" 2>"$tmp/mcp-law1.err" || status=$?
+  if [ "$status" -ne 0 ] || [ -s "$tmp/mcp-law1.err" ]; then
+    echo "FAIL show-law $lid: exit $status"
+    fail=$((fail + 1))
+    continue
+  fi
+  if ! rg -q -x -F "$(head -n 1 "$tmp/mcp-law1.out")" "$tmp/mcp-laws.out"; then
+    echo "FAIL show-law $lid header mismatch"
+    fail=$((fail + 1))
+  fi
+  mcp_pcount=$(awk -v lid="$lid" '
+    /^-- / {
+      if ($0 !~ /^-- [A-Za-z0-9_]+ \(domain\/domain\.lang:[0-9]+\)$/) { bad++; next }
+      name = $2
+      loc = $3
+      sub(/^\(domain\/domain\.lang:/, "", loc)
+      sub(/\)$/, "", loc)
+      print lid " " name " " loc >> out
+      n++
+    }
+    END { if (bad > 0 || n == 0) print -1; else print n }
+  ' out="$tmp/mcp-proofs.txt" "$tmp/mcp-law1.out")
+  if [ "$mcp_pcount" -lt 1 ]; then
+    echo "FAIL show-law $lid proofs: bad or empty proof headers"
+    fail=$((fail + 1))
+  fi
+done <"$tmp/mcp-dis.txt"
+if [ "$mcp_dis" -ne 10 ]; then
+  echo "FAIL show-law discharged count: $mcp_dis (want 10)"
+  fail=$((fail + 1))
+fi
+if ! awk '
+  FNR == NR { dline[FNR] = $0; next }
+  {
+    n++
+    lid = $1; name = $2; ln = $3 + 0
+    if (!(ln in dline) || (dline[ln] !~ "^(family|def) " name "([ :]|$)")) {
+      print "FAIL show-law proof " lid " " name " line " ln
+      bad++
+    }
+  }
+  END { exit (bad > 0 || n == 0 ? 1 : 0) }
+' domain/domain.lang "$tmp/mcp-proofs.txt"; then
+  fail=$((fail + 1))
+fi
+echo "law rows: $mcp_laws checked"
+
+awk '
+  /^### 4\.1 Types/ { sec = 1; buf = ""; next }
+  /^### 4\.2 Operations/ { sec = 2; buf = ""; next }
+  /^### / || /^## / { sec = 0 }
+  sec == 1 || sec == 2 {
+    if ($0 == "" && buf != "") {
+      p = index(buf, ". ")
+      if (p > 0) buf = substr(buf, 1, p)
+      while (match(buf, /`[A-Za-z0-9_]+`/)) {
+        nm = substr(buf, RSTART + 1, RLENGTH - 2)
+        if (sec == 2 && nm == "amend") nm = "amendCheck"
+        print (sec == 1 ? "type" : "op") " " nm
+        buf = substr(buf, RSTART + RLENGTH)
+      }
+      sec = 0
+      next
+    }
+    buf = (buf == "" ? $0 : buf " " $0)
+  }
+' docs/PLAN.md >"$tmp/mcp-plan-base.txt"
+status=0
+build/langc list-base >"$tmp/mcp-base.out" 2>"$tmp/mcp-base.err" || status=$?
+mcp_base=0
+if [ "$status" -ne 0 ] || [ -s "$tmp/mcp-base.err" ]; then
+  echo "FAIL list-base: exit $status"
+  fail=$((fail + 1))
+else
+  mcp_base=$(awk '
+    ARGIND_STAGE == 1 { dline[FNR] = $0; next }
+    ARGIND_STAGE == 2 {
+      plan[$1 " " $2] = 1
+      if ($1 == "type") pt++
+      if ($1 == "op") po++
+      next
+    }
+    {
+      if (NF != 4) { bad++; next }
+      name = $1; role = $2; kind = $3; loc = $4
+      if ((role == "type" && kind != "family") || (role == "op" && kind != "def") || (role != "type" && role != "op")) { bad++; next }
+      if (!((role " " name) in plan) || (name in seen)) { bad++; next }
+      if (loc !~ /^domain\/domain\.lang:[0-9]+$/) { bad++; next }
+      ln = loc
+      sub(/^domain\/domain\.lang:/, "", ln)
+      ln = ln + 0
+      if (!(ln in dline) || (dline[ln] !~ "^" kind " " name "([ :]|$)")) { bad++; next }
+      seen[name] = 1
+      if (role == "type") gt++
+      if (role == "op") go++
+      ok++
+    }
+    END {
+      if (pt != 21 || po != 10 || gt != 21 || go != 10 || bad > 0 || ok != 31) print -1
+      else print ok
+    }
+  ' ARGIND_STAGE=1 domain/domain.lang ARGIND_STAGE=2 "$tmp/mcp-plan-base.txt" ARGIND_STAGE=3 "$tmp/mcp-base.out")
+  if [ "$mcp_base" -ne 31 ]; then
+    echo "FAIL base names: PLAN or domain match failed ($mcp_base)"
+    fail=$((fail + 1))
+    mcp_base=0
+  fi
+fi
+echo "base names: $mcp_base checked"
+
+for margs in \
+  "mcp extra" \
+  "explain" \
+  "explain A B" \
+  "list-base X" \
+  "show-law A B"; do
+  status=0
+  build/langc $margs >"$tmp/mcp-use.out" 2>"$tmp/mcp-use.err" || status=$?
+  if [ "$status" -ne 2 ] || [ -s "$tmp/mcp-use.out" ] || ! rg -q "^langc: USAGE: " "$tmp/mcp-use.err"; then
+    echo "FAIL mcp usage ($margs): exit $status: $(head -n 1 "$tmp/mcp-use.err")"
+    fail=$((fail + 1))
+  fi
+done
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

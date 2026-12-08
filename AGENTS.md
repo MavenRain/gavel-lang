@@ -4,6 +4,58 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S17
+
+- S17 adds A4 `langc [--kit] mcp` and authoring CLI verbs (`docs/MCP.md`,
+  `docs/host/README.md`, `Q-S17-1..4 (a)`, `D-S17-5..9`):
+  - `src/front/plantab.{h,c}` (31 verbatim PLAN section 6 law rows, curated
+    proof declaration lists for the 10 DISCHARGED laws approved as written by
+    the USER on 2026-12-07, 31 PLAN section 4.1 + 4.2 base names);
+    `src/mcp.{h,c}` (`_POSIX_C_SOURCE 200809L` for `open_memstream`, NDJSON
+    over stdio, protocol pin `2025-11-25`, `serverInfo` `gavel-lang`/`S17`,
+    1 MiB line cap, 16 MiB request arena, 256 MiB reply arena, RFC 8785 JCS
+    lines via `out_line`, stateless lifecycle, batch arrays and invalid ids
+    refused with `-32600`, 5 tools `check`, `fmt`, `explain`, `list-base`,
+    `show-law` with `additionalProperties: false` and `path` XOR `source`,
+    `isError` + optional stderr content item 2); CLI verbs
+    `langc [--kit] explain CODE`, `list-base`, `show-law [LAW]`, and `mcp`
+    (`SIGPIPE` ignored, exit `0`/`2`) in `src/main.c`; `plantab.c` in `FRONT`,
+    `mcp.c` in `SRC`, and `build/mcptool` in `Makefile`; `docs/MCP.md`
+    (recording MCP `2026-07-28` as an open item).
+  - `test/fronttool.c` adds `check_s17_plantab` (31 law rows + 31 base rows);
+    `test/mcptool.c` checks 9 golden `test/mcp/*.{in,out}` exchanges (18 files)
+    and `--write-errors` (0/2/2); `test/gate.sh` adds 9 kept lines
+    (`mcp rows: 9 checked`, `mcp negatives: 4 checked`, `mcp tools: 5 checked`,
+    `mcp long line: 2 checked`, `mcp arena line: 1 checked`,
+    `mcp write errors: 3 checked`, `explain codes: 71 checked`,
+    `law rows: 31 checked`, `base names: 31 checked`, plus 5 CLI usage
+    refusals; solo S17 block on R: `2.037 s` CPU, `< 5 s` CPU target,
+    `solo_fail=0`).
+- Gate and mutation validation:
+  - `5a840e3` baseline gate (`D-S17-9`): `EXIT 0`, `guard none`, `0 B` mkerr,
+    60 kept lines identical to `W/s16/gate-s16-u4-want.txt` (`f40885d9`),
+    `1178.1 s` children CPU (`913.2 u + 264.8 s`, within `1320 s` budget),
+    `1309.8 s` wall, `1161056 KiB` peak tree RSS (`4392` samples).
+  - Full u4 gate GREEN (`make -B check` under 4 GiB fail-closed RSS guard):
+    `EXIT 0`, `guard none`, `0 B` mkerr, 69 kept lines
+    (`W/s17/gate-s17-u4-want.txt` `052fabca`, diff vs baseline adds only the 9
+    S17 lines), 0 failures, 0 warnings (`make check-clang` rc 0), `1107.5 s`
+    children CPU (`873.4 u + 234.1 s`, within `1320 s` budget), `1170.5 s`
+    wall, `1336992 KiB` (`1.28 GiB`) peak tree RSS (`4054` samples),
+    `build/langc` `71d58f20`, `build/fronttool` `f03baeb0`, `build/mcptool`
+    `4f8e1180` (`W/s17/u4-bins.sha1` `9e2a4c3c`).
+  - S17 u5 copy-tree mutants (`W/s17/u5/u5-results.tsv` `d271b795`,
+    `W/s17/u5-REPORT.md` `3570b503`, 25 single-site mutants `M01..M25` across
+    `mcp.h`, `mcp.c`, `main.c`, `plantab.c`, 401 ps samples, 0 guard events,
+    `78.0 s` children CPU): `25/25` KILLED, `0` LIVE, controls `m00` PASS and
+    `m99` KILLED.
+- Open items: `OI-39`, `OI-47`, `OI-48` kept OPEN; MCP `2026-07-28` recorded
+  as an open item in `docs/MCP.md`; PLAN section 6 counts unchanged at
+  `10/13/2/6 = 31`.
+- Next is S18: `langc serve` (HTTP routes, `/mcp`, x402, stub facilitator,
+  count log, test-network row). `docs/PLAN.md` section 12 has rows S9b to S17.
+  The rest of the state is as at S16, below.
+
 ## State at S16
 
 - S16 adds A2 `langc [--kit] check --json PROG` (`docs/CHECK-JSON.md`,
@@ -522,11 +574,14 @@ authority with no auction.
 
 ## Programs
 
-Four C programs (`langc` built by TinyCC; `gaveld` built by `$(CC) -O2`,
-`docs/PLAN.md` section 8.3, Q-S10-9 (a)):
+Four C entry points (`langc`, `langc mcp`, `langc serve` built by TinyCC;
+`gaveld` built by `$(CC) -O2`, `docs/PLAN.md` section 8.3, Q-S10-9 (a),
+Q-S17-1 (a)):
 
-- `langc`: the compiler (including `langc fmt`, S15).
-- `langc mcp`: the authoring MCP server over stdio (planned, S17).
+- `langc`: the compiler (including `langc fmt`, S15; `langc check --json`,
+  S16; `langc explain`, `list-base`, `show-law`, S17).
+- `langc mcp`: the authoring MCP server over stdio, built into `build/langc`
+  as a subcommand (`docs/MCP.md`, S17).
 - `langc serve`: the same tools over HTTP behind x402 (planned, S18).
 - `gaveld`: the T1/T4 host that runs a compiled module (replay mode built at
   S10; WRK member mode built at S14c).

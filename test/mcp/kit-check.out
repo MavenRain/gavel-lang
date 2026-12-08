@@ -1,0 +1,3 @@
+{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"{\"diagnostics\":[],\"progress\":{\"laws_assumed\":13,\"laws_at_target\":2,\"laws_discharged\":10,\"laws_external\":6,\"laws_total\":31,\"parsed\":1,\"typed\":1}}\n","type":"text"}],"isError":false}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"diagnostics\":[],\"progress\":{\"laws_assumed\":13,\"laws_at_target\":2,\"laws_discharged\":10,\"laws_external\":6,\"laws_total\":31,\"parsed\":1,\"typed\":1}}\n","type":"text"}],"isError":false}}
+{"id":3,"jsonrpc":"2.0","result":{}}
