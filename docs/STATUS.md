@@ -444,6 +444,23 @@ pending). The next slice is S9: the Wasm module with the prelude.
   is WITHDRAWN (`Q-S18b-8 (a)`, 2026-12-08): the project does no live
   run of the row and records none; an operator can run
   `make check-testnet` with the operator's own inputs.
+- S19: the discovery and funding metadata (A7, B2; `Q-S19-1..4 (a)`,
+  `Q-S19-5a/b/c (a)`, ported from `rampart-lang` `a14f8ef`): 5 new files
+  `server.json`, `openapi.yaml`, `llms.txt`, `funding.json` and
+  `.github/FUNDING.yml`; the 17th binary `build/metatool`
+  (`test/metatool.c`: `--unit` with 6 units, `--check` of the 5 files,
+  5 `--negative` kinds, the OI-5 rule in each file with diagnostics that
+  give the byte offset only); `Makefile` wiring and `check-clang` line;
+  `test/gate.sh` S19 `meta` block (6 kept lines: `meta unit: 6 passed`,
+  `meta server: 1 of 1`, `meta openapi: 7 of 7`, `meta llms: 1 of 1`,
+  `meta funding: 1 of 1`, `meta negatives: 5 of 5`). `src/` is byte-equal
+  to S18b. Full u4 gate GREEN (`make -B check`): 91 kept lines identical
+  to `W/s19/gate-s19-u4-want.txt` (`989f0713`), `check-clang` 0 warnings.
+  Hand mutants (u5 and u5b, `W/s19/u5-mutants.md`): 46 of 55 KILLED
+  across the targets M1..M9; 9 SURVIVED, each wanted; 0 oracle gaps; 0
+  diagnostics with a raw 40-digit hex address. `OI-2` and `OI-3` CLOSED,
+  `OI-49` OPEN (`server.json` `packages` and `remotes`). The close full
+  gate (u7) runs before the S19 commit.
 - The gate (S18b, 84 kept lines, `W/s18b/gate-s18b-u4-want.txt` `7f87cb65`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
@@ -479,7 +496,8 @@ pending). The next slice is S9: the Wasm module with the prelude.
 
 ## Remaining M0 work
 
-1. S19 to S22: A3, A5 to A7, B1 to B4, and the close. The live run of
+1. S20 to S22: A3, A5, A6, B1, B3, B4, and the close (A7 and B2 are DONE
+   in S19; registry submission is a USER step). The live run of
    `make check-testnet` is not in this list: it is withdrawn
    (`Q-S18b-8 (a)`).
    S9a lowers `outcome` with no crypto
@@ -513,7 +531,9 @@ pending). The next slice is S9: the Wasm module with the prelude.
    `Q-S18-1..12`, `D-S18-1..10`). S18b adds the Base Sepolia
    test-network row offline (`build/servetool --testnet`,
    `make check-testnet`, 8 gate lines, `Q-S18b-1..8`, `D-S18b-1..6`); its
-   live run is withdrawn. S19 comes next.
+   live run is withdrawn. S19 adds the 5 discovery and funding metadata
+   files and `build/metatool` (6 gate lines, `Q-S19-1..4`,
+   `Q-S19-5a/b/c`). S20 comes next.
 
 ## Known limits
 

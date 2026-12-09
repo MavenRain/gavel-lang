@@ -1,0 +1,29 @@
+# gavel-lang
+
+> gavel-lang is a Cubical TT language for off-chain ZK, FHE, and MPC sealed-bid auctions (arXiv:2606.14939) under off-chain t-of-n self-amending governance. The TinyCC compiler langc checks and formats programs, emits a total zero-import T1 Wasm module replayed by gaveld alongside Noir T2, TFHE T3, Bristol T4/WRK, and JSON T5 outputs, and serves 5 authoring tools over stdio MCP (langc mcp) and x402 v2 HTTP (langc serve).
+
+Build with `make build` and test with `make check`. Run `build/langc mcp` for the local stdio MCP server (protocol 2025-11-25). To start the HTTP server, run `build/langc serve --pay-to ADDR --facilitator URL --network NAME` with your receiver address, facilitator URL, and network. Paid HTTP calls use x402 v2 ($0.01 USDC on Base or Base Sepolia). All links below are repository-relative paths.
+
+## Tools and HTTP API
+
+- [MCP server](docs/MCP.md): langc mcp stdio JSON-RPC 2.0 protocol (2025-11-25) and 5 tools
+- [HTTP server and x402](docs/SERVE.md): langc serve HTTP/1.1 subset, 7 routes, x402 v2 flow ($0.01 USDC), and local count log
+- [JSON check output](docs/CHECK-JSON.md): langc check --json RFC 8785 diagnostic schema and fix hints
+- [OpenAPI specification](openapi.yaml): OpenAPI 3.1.0 contract for langc serve and x402 v2 402 responses
+- [MCP Registry manifest](server.json): MCP Registry server.json metadata for io.github.MavenRain/gavel-lang
+
+## Domain and Targets
+
+- [Domain carriers and laws](domain/domain.lang): sealed-bid auction carriers, operations, and proved base laws
+- [JSON report (T5)](docs/REPORT-JSON.md): langc report RFC 8785 JSON Lines closed-fact schema
+- [Noir relations (T2)](docs/NOIR-RELATIONS.md): langc noir BN254 Groth16 relation export
+- [TFHE compare circuit (T3)](docs/TFHE-CIRCUIT.md): langc tfhe Boolean compare circuit and threshold decryption share checks
+- [Bristol circuits (T4)](docs/BRISTOL-CIRCUIT.md): langc bristol Free-XOR auction and governance tally circuits
+- [WRK party protocol (T4)](docs/WRK-PROTOCOL.md): domain/wrk.lang authenticated garbling party Wasm module
+- [Host kit and gaveld](docs/host/README.md): TinyCC Wasm host kit, gaveld replay engine, and repository layout
+
+## Reference and Funding
+
+- [Domain design](design/DESIGN.md): sealed-bid auction core types, roles, and operations
+- [Plan and rulings](docs/PLAN.md): slice status, 31 base names, 31 law rows, rulings, and open items
+- [Funding manifest](funding.json): funding.json v1.1.1 manifest for gavel-lang (MIT OR Apache-2.0)

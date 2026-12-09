@@ -4,6 +4,26 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S19
+
+- S19 adds the discovery and funding metadata (A7, B2; `Q-S19-1..4 (a)`,
+  `Q-S19-5a/b/c (a)`): `server.json`, `openapi.yaml`, `llms.txt`,
+  `funding.json`, `.github/FUNDING.yml`, and the 17th binary
+  `build/metatool` (`test/metatool.c`). `src/` is byte-equal to S18b.
+  - `build/metatool --unit` (6 units), `--check` (the 5 files, the OI-5
+    rule in each file) and 5 `--negative` kinds; `test/gate.sh` adds the
+    S19 `meta` block (6 kept lines, 91 in total). Full u4 gate GREEN (91
+    kept lines identical to `W/s19/gate-s19-u4-want.txt` `989f0713`).
+  - Hand mutants (u5 and u5b): 46 of 55 KILLED, 9 SURVIVED (each
+    wanted), 0 diagnostics with a raw 40-digit hex address.
+  - After an edit of a metadata file, run `build/metatool --check`. A
+    metadata file has no hex-prefix address other than a verified USDC
+    contract (OI-5).
+- `OI-2` and `OI-3` CLOSED; `OI-49` OPEN (`server.json` `packages` and
+  `remotes` wait for a release artifact or a hosted endpoint).
+- Next is S20 (final `AGENTS.md` and `README.md`). `docs/PLAN.md` section
+  12 has rows S9b to S19. The rest of the state is as at S18b.
+
 ## State at S18b
 
 - S18b adds the Base Sepolia test-network row, built and tested offline

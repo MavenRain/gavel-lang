@@ -1,0 +1,61 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "MavenRain",
+    "email": "",
+    "description": "Independent maintainer of gavel-lang and related formal verification DSLs.",
+    "webpageUrl": {
+      "url": "https://github.com/MavenRain"
+    }
+  },
+  "projects": [
+    {
+      "guid": "gavel-lang",
+      "name": "gavel-lang",
+      "description": "Cubical TT language and TinyCC toolchain for off-chain ZK, FHE, and MPC sealed-bid auctions under t-of-n governance, with Wasm replay, MCP tools, and x402 HTTP routes.",
+      "webpageUrl": {
+        "url": "https://github.com/MavenRain/gavel-lang"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/MavenRain/gavel-lang"
+      },
+      "licenses": [
+        "spdx:MIT OR Apache-2.0"
+      ],
+      "tags": [
+        "cryptography",
+        "privacy",
+        "programming",
+        "developer-tools",
+        "server"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/MavenRain",
+        "description": "GitHub Sponsors for MavenRain."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "general-sponsorship",
+        "status": "active",
+        "name": "Sponsor gavel-lang",
+        "description": "One-time or recurring sponsorship for gavel-lang maintenance and verification tooling.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "other",
+        "channels": [
+          "github-sponsors"
+        ]
+      }
+    ]
+  }
+}

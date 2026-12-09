@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MavenRain/gavel-lang",
+  "title": "gavel-lang",
+  "description": "Verify sealed-bid auction laws, refusal codes, and gavel-lang programs with langc MCP tools.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/MavenRain/gavel-lang",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/MavenRain/gavel-lang"
+}

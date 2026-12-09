@@ -1599,6 +1599,42 @@ for kind in testnet-mainnet testnet-overcap testnet-replay testnet-leak; do
 done
 echo "serve testnet negatives: $testnet_neg of 4"
 
+# The metadata rows (S19 u4, Q-S19-1 to Q-S19-4 (a)): server.json,
+# openapi.yaml, llms.txt, funding.json and .github/FUNDING.yml.
+# build/metatool --unit runs its 6 unit checks. build/metatool --check
+# verifies the 5 files and prints 4 result rows. Each of the 5 negative
+# kinds must give exit 1, empty stdout and its FAIL line on stderr (K = 6
+# kept lines).
+status=0
+build/metatool --unit >"$tmp/meta-unit.out" 2>"$tmp/meta-unit.err" || status=$?
+cat "$tmp/meta-unit.out" "$tmp/meta-unit.err"
+printf '%s\n' "meta unit: 6 passed" >"$tmp/meta-unit.want"
+if [ "$status" -ne 0 ] || [ -s "$tmp/meta-unit.err" ] || ! cmp -s "$tmp/meta-unit.out" "$tmp/meta-unit.want"; then
+  echo "FAIL meta unit: exit $status"
+  fail=$((fail + 1))
+fi
+status=0
+build/metatool --check >"$tmp/meta-check.out" 2>"$tmp/meta-check.err" || status=$?
+cat "$tmp/meta-check.out" "$tmp/meta-check.err"
+printf '%s\n' "meta server: 1 of 1" "meta openapi: 7 of 7" "meta llms: 1 of 1" \
+  "meta funding: 1 of 1" >"$tmp/meta-check.want"
+if [ "$status" -ne 0 ] || [ -s "$tmp/meta-check.err" ] || ! cmp -s "$tmp/meta-check.out" "$tmp/meta-check.want"; then
+  echo "FAIL meta check: exit $status"
+  fail=$((fail + 1))
+fi
+meta_neg=0
+for kind in bad-server bad-openapi-price bad-llms-link bad-funding-channel bad-oi5-address; do
+  status=0
+  build/metatool --negative "$kind" >"$tmp/meta-neg.out" 2>"$tmp/meta-neg.err" || status=$?
+  if [ "$status" -eq 1 ] && [ ! -s "$tmp/meta-neg.out" ] && rg -q -F -- "FAIL: meta negative $kind: " "$tmp/meta-neg.err"; then
+    meta_neg=$((meta_neg + 1))
+  else
+    echo "FAIL meta negative $kind: exit $status"
+    fail=$((fail + 1))
+  fi
+done
+echo "meta negatives: $meta_neg of 5"
+
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

@@ -29,6 +29,8 @@ MCP_TOOL = test/mcptool.c
 # The langc serve offline stub facilitator and check runner (S18).
 X402_STUB = test/x402stub.c host/jsonin.c src/front/base.c src/crypto/keccak.c
 SERVE_TOOL = test/servetool.c $(SERVE) src/mcp.c $(B64) $(X402) $(JSON) src/front/base.c src/crypto/keccak.c
+# The S19 discovery and funding metadata verifier (Q-S19-4 (a)).
+META_TOOL = test/metatool.c $(B64) $(X402) $(JSON) src/front/base.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
@@ -42,7 +44,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
 .PHONY: build check check-clang check-member-full check-testnet clean
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool
+build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool build/metatool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -111,6 +113,10 @@ build/servetool: $(SERVE_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -Ihost -o build/servetool $(SERVE_TOOL)
 
+build/metatool: $(META_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ihost -o build/metatool $(META_TOOL)
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ihost $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
@@ -128,12 +134,14 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(MCP_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ihost $(X402_STUB)
 	$(CC) $(CLANG_FLAGS) -Ihost $(SERVE_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ihost $(META_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool build/metatool check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool
 	build/pathtool
+	build/metatool --unit
 
 check-member-full: build/langc build/gaveld build/wrktool build/membertool
 	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/gavel-member-full.XXXXXX") || exit 1; \
