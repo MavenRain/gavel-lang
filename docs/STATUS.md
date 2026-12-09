@@ -417,7 +417,34 @@ pending). The next slice is S9: the Wasm module with the prelude.
   clean, clean pre/post controls; extra variant 4b (`src/serve.c:594`)
   survived (requires memstream `fclose` failure at `src/mcp.c:353`, not
   measured by fault injection).
-- The gate (S18, 76 kept lines, `W/s18/gate-s18-u4-want.txt` `1e570ed4`,
+- S18b: the Base Sepolia test-network row, built and tested offline
+  (`docs/SERVE.md` section `The public test-network row`,
+  `Q-S18b-1..8 (a)`, `D-S18b-1..6`, ported from the `rampart-lang` S19
+  row, `OI-19` updated). `build/servetool --testnet` and the fail-closed
+  target `make check-testnet` do 4 checks on `POST /v1/tools/list-base`
+  (`base-sepolia`/`eip155:84532` only; inputs `GAVEL_PAY_TO`,
+  `GAVEL_FACILITATOR_URL` and the pre-signed `GAVEL_X402_PAYMENT`; spend
+  cap `10000`; 20 input checks P1..P20 before the first request; stop
+  rule; count-log checks; no hex-prefix value in any output,
+  `Q-S18b-5 (a)`). `src/` is byte-equal to S18. `test/gate.sh` adds the
+  S18b block (8 kept lines: `serve testnet selftest: 4 of 4`,
+  `serve testnet stub stats: 1 of 1`, `serve testnet count log: 1 of 1`,
+  `serve testnet stop rule: 1 of 1`, `serve testnet guards: 35 of 35`,
+  `serve testnet redaction: 1 of 1`, `serve testnet absent input: 1 of 1`,
+  `serve testnet negatives: 4 of 4`; solo S18b block CPU `0.09 s`, max
+  RSS `10.0 MiB`). Baseline gate on `2ce08ac`: 76 kept lines identical
+  to `W/s18/gate-s18-u4-want.txt` (`1e570ed4`). Full u4 gate GREEN
+  (`make -B check`): `rc 0`, `guard none`, 84 kept lines identical to
+  `W/s18b/gate-s18b-u4-want.txt` (`7f87cb65`, 76 base lines byte-equal),
+  0 failures, `1208.6 s` children CPU, `1376496 KiB` peak tree RSS,
+  `build/servetool` `47fddc2b` (15 of 16 binaries equal to the
+  baseline). Hand mutants (u5, `W/s18b/u5-mutants.md` `65f37ae1`): 20 of
+  25 KILLED across the targets M1..M9; 5 SURVIVED (3 equivalent: M1b,
+  M4f, M6a; 2 at the limit of the test oracle: M4a, M9b). The live run
+  is WITHDRAWN (`Q-S18b-8 (a)`, 2026-12-08): the project does no live
+  run of the row and records none; an operator can run
+  `make check-testnet` with the operator's own inputs.
+- The gate (S18b, 84 kept lines, `W/s18b/gate-s18b-u4-want.txt` `7f87cb65`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
   mismatches, 4 golden Noir proofs, 3 amount eval rows, 1 build, 1 ir
@@ -443,14 +470,18 @@ pending). The next slice is S9: the Wasm module with the prelude.
   rows (plus 10 DISCHARGED proof checks), 31 base names, 7 serve unit
   checks, 7 serve startup checks, 11 serve route checks, 6 serve http
   checks, 7 serve x402 checks, 1 serve count-log check, 8 serve negative
-  checks, 47 differential and 7 golden slot rows with 0 mismatches (17 abi,
+  checks, 4 serve testnet self-test checks, 1 testnet stub stats check, 1
+  testnet count-log check, 1 testnet stop-rule check, 35 testnet guard
+  checks, 1 testnet redaction check, 1 testnet absent-input check, 4
+  testnet negative checks, 47 differential and 7 golden slot rows with 0 mismatches (17 abi,
   6 ir and 2 locals rows); the review, domain and path regressions. Each
   differential module passes `build/notraptool`.
 
 ## Remaining M0 work
 
-1. S18b to S22: live Base Sepolia `make check-testnet` (S18b), A3, A5 to A7,
-   B1 to B4, and the close.
+1. S19 to S22: A3, A5 to A7, B1 to B4, and the close. The live run of
+   `make check-testnet` is not in this list: it is withdrawn
+   (`Q-S18b-8 (a)`).
    S9a lowers `outcome` with no crypto
    (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
    `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
@@ -479,8 +510,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
    S18 adds offline `langc serve` (`src/b64.{h,c}`, `src/x402.{h,c}`,
    `src/serve.{h,c}`, `src/mcp.{h,c}` `allow_path` + `mcp_handle`,
    `test/x402stub.c`, `test/servetool.c`, `docs/SERVE.md`, 7 gate lines,
-   `Q-S18-1..12`, `D-S18-1..10`). S18b (live Base Sepolia
-   `make check-testnet` + offline `absent input` row) comes next.
+   `Q-S18-1..12`, `D-S18-1..10`). S18b adds the Base Sepolia
+   test-network row offline (`build/servetool --testnet`,
+   `make check-testnet`, 8 gate lines, `Q-S18b-1..8`, `D-S18b-1..6`); its
+   live run is withdrawn. S19 comes next.
 
 ## Known limits
 

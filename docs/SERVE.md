@@ -380,9 +380,10 @@ external network calls (`Q-S18-9 (a)`).
 | `build/servetool --negatives` | `serve negatives: 8 of 8` (unreachable, HTTP 500, chunked TE, bad JSON, contract error, empty EOF, settle 500/missing tx, in-process exit 2 not settled) |
 | `build/servetool --stub` | `serve stub: 5 passed` (standalone check of `build/x402stub`; not in `test/gate.sh`) |
 
-The 7 gate rows run in the S18 block of `test/gate.sh` offline. The live
-Base Sepolia row runs in a separate fail-closed target
-`make check-testnet` in S18b (`Q-S18-10 (a)`).
+The 7 gate rows run in the S18 block of `test/gate.sh` offline. The
+Base Sepolia row has a separate fail-closed target `make check-testnet`
+(`Q-S18-10 (a)`) and 8 more offline gate rows (S18b, section
+`The public test-network row`).
 
 Mutation check (S18 u5, 12 design mutants across 14 variant rows, each
 built fresh and verified against all 7 gate modes with clean pre/post
@@ -404,3 +405,169 @@ controls and exact-hash reverts):
   a tool run requires a memstream `fclose` failure at `src/mcp.c:353`,
   which no loopback test row can force (determined by reading source,
   not measured by fault injection).
+
+Mutation check (S18b u5, 25 hand mutants across the 9 targets M1 to M9
+in `test/servetool.c`):
+
+- 20 of 25 mutants were KILLED. Each target has 1 or more kills. Each
+  of the 8 `serve testnet` kept lines and the gate check for a hex
+  prefix killed 1 or more mutants.
+- 5 mutants SURVIVED. M1b, M4f and M6a are equivalent mutants (the
+  other conditions at each site give the same result for all inputs).
+  M4a and M9b are at the limit of the test oracle (M4a: `tn_buf_clean`
+  runs only on clean buffers in the self-test; M9b: a negative kind
+  that prints its expected line and exits with the code 1 without a
+  call of the input checks).
+
+## The public test-network row
+
+`make check-testnet` runs
+`build/servetool --testnet --count-log build/testnet-count.tsv` (S18b,
+`Q-S18b-1..8 (a)`, `D-S18b-1..6`, ported from the `rampart-lang` S19
+row). It is the only test command that can send requests to a public
+facilitator and a public test network (`base-sepolia`,
+`eip155:84532`). It is not a part of `make check`. It needs the
+network, a local TLS proxy and 3 inputs from the environment. The
+repository has no default for these inputs.
+
+| Variable | Rule |
+|---|---|
+| `GAVEL_PAY_TO` | Necessary. The address that receives the payment. `langc serve` gets it as `--pay-to` |
+| `GAVEL_FACILITATOR_URL` | Necessary. An `http://` base URL with the host `127.0.0.1`: the address of the local TLS proxy. `langc serve` gets it as `--facilitator` |
+| `GAVEL_X402_PAYMENT` | Necessary. One pre-signed `PAYMENT-SIGNATURE` value (`Q-S18b-2 (a)`, see `The payment value`) |
+
+Before the first request, the tool does 20 checks of the 3 inputs (P1
+to P20, in a fixed sequence: P1 to P5 for the address and the URL, P6
+to P20 for the payment value). If one check fails, the tool starts no
+server, sends 0 requests, writes no count log, prints
+`FAIL: serve testnet: TEXT` and `serve testnet: 0 of 4`, and exits with
+the code 1. The checks refuse a payment that has a scheme other than
+`exact`, a network other than `eip155:84532`, a different asset, an
+amount that is not `10000`, a different receiver, a payer that is the
+receiver, a start of validity in the future, or less than 60 s of
+validity. P10 (the asset) and P12 (the `payTo` of the offer) compare
+the text with the exact letter case, as `langc serve` does (`D-S18-5`).
+Thus `GAVEL_PAY_TO` and the payment value must have the same EIP-55
+letter case. No check prints a value.
+
+### The 4 checks
+
+The tool starts `build/langc serve` with `--network base-sepolia`,
+`--port 0` and `--max-requests 4`. Then it sends 4 requests to
+`POST /v1/tools/list-base` with the body `{}`.
+
+| Check | Request | Pass condition | Spend |
+|---|---|---|---|
+| 1 `unpaid 402` | No `PAYMENT-SIGNATURE` header | HTTP 402 with one `accepts` item: `exact`, `eip155:84532`, the amount `10000`, the test USDC asset and the `payTo` of `GAVEL_PAY_TO` | 0 |
+| 2 `verify refusal` | A payment with a correct format and a signature of a different signer | HTTP 402 with a refusal text that only the `/verify` call of the facilitator can give. This shows that the proxy, TLS and the `/verify` wire text are correct | 0 |
+| 3 `paid call` | The payment of `GAVEL_X402_PAYMENT` | HTTP 200 with the `list-base` output and a `PAYMENT-RESPONSE` receipt: `success` true, the network `eip155:84532` and a transaction of 32 bytes | `10000` |
+| 4 `replay refusal` | The same payment again | HTTP 402 and no tool output | 0 |
+
+The spend cap for one run is `10000` atomic units of the test USDC
+(0.01 USDC). The tool applies the cap 3 times: in the input checks (P11
+and P16), in check 1 (the amount of the 402 offer) and in the count log
+(the sum of the amounts must be `10000`). The first check that fails
+stops the sequence, and each later check prints `not run`. The tool
+sends check 3 only after checks 1 and 2 pass, thus an incorrect proxy,
+an incorrect key or an absent network has a cost of 0. The tool sends
+each check one time only.
+
+The count log must have exactly 4 rows, one for each request, with the
+states `challenge`, `verify_fail`, `settled`, and `verify_fail` or
+`settle_fail`. The amounts must be 0, 0, `10000` and 0.
+
+### The local TLS proxy
+
+`src/x402.c` uses plain `http://` only (`Q-S18-1 (a)`, `D-S18-3`), thus
+a proxy on the loopback address must make the HTTPS call to the
+facilitator. The proxy is not a part of the repository
+(`Q-S18b-7 (a)`). It must obey these rules:
+
+1. It listens on `127.0.0.1` only and uses plain HTTP/1.1.
+2. It sends only the `POST` requests for the `/verify` path and the
+   `/settle` path of the base URL to the facilitator, with the same
+   path.
+3. It uses TLS and checks the certificate and the host name of the
+   facilitator against the system trust store.
+4. The upstream request has the `Host` of the facilitator and a fixed
+   set of headers. The proxy sends no header of the client upstream.
+5. It buffers the full reply and sends it with a `Content-Length`
+   header and no `Transfer-Encoding` header. The reply body is at most
+   60000 bytes.
+6. It follows no redirect. A redirect reply becomes HTTP 502.
+7. Its upstream deadline is less than the 30 s deadline of `src/x402.c`.
+8. It starts only with an explicit choice: no authentication header, or
+   one authentication header from the environment
+   (`GAVEL_PROXY_AUTH_HEADER`).
+9. Its log has no address, no header value, no signature and no
+   transaction hash.
+
+### The payment value
+
+`GAVEL_X402_PAYMENT` is the Base64 text (RFC 4648, at most 16384 bytes)
+of one x402 v2 payment object: `x402Version` 2, `accepted` (scheme
+`exact`, network `eip155:84532`, the `base-sepolia` USDC asset, amount
+`10000`, `payTo` equal to `GAVEL_PAY_TO`) and `payload` with an EIP-3009
+`authorization` (`from`, `to`, `value` `10000`, `validAfter`,
+`validBefore`, a nonce of 32 bytes) and a `signature` of 65 or more
+bytes. The operator signs the value outside the repository and outside
+a session (`Q-S18-11 (a)`). No key is in the repository or in a log. A
+run that sends check 3 uses the nonce of the value, thus each run needs
+a new signature.
+
+### Output and exit codes
+
+A run that passes prints these 6 lines on the standard output and
+nothing on the standard error:
+
+```
+serve testnet check 1 unpaid 402: ok
+serve testnet check 2 verify refusal: ok
+serve testnet check 3 paid call: ok tx_format=ok amount=10000
+serve testnet check 4 replay refusal: ok refused_at=verify
+serve testnet count log: 1 of 1
+serve testnet: 4 of 4
+```
+
+Check 4 prints `refused_at=verify` or `refused_at=settle`. A check that
+fails prints `FAIL: serve testnet: NAME` on the standard error, with a
+short refusal reason if the reason is safe to print.
+
+Each output line goes through a redaction filter (`Q-S18b-5 (a)`,
+`D-S18b-2`). A line that is 512 or more bytes long, or that has a hex
+prefix or 16 or more hex digits in sequence, becomes
+`FAIL: serve testnet: redaction`, and the run fails. The tool examines
+the transaction of the receipt in memory and prints only
+`tx_format=ok amount=10000`. The tool applies the same filter to the
+count log. The count log has no address (`Count log`).
+
+| Exit code | Condition |
+|---|---|
+| 0 | `serve testnet: 4 of 4` and `serve testnet count log: 1 of 1` |
+| 1 | An input check, one of the 4 checks, the count-log check or the redaction filter failed |
+| 2 | Usage error |
+
+### The offline rows
+
+`make check` makes no call to a public network. The S18b block of
+`test/gate.sh` has 8 kept lines (`76 + 8 = 84`, `Q-S18b-6 (a)`):
+
+| Command | Kept lines |
+|---|---|
+| `build/servetool --testnet-selftest --count-log PATH` | The 4 checks with `build/x402stub` as the facilitator: `serve testnet selftest: 4 of 4`, `serve testnet stub stats: 1 of 1`, `serve testnet count log: 1 of 1`, `serve testnet stop rule: 1 of 1`, `serve testnet guards: 35 of 35` (cases for the input checks, the 402 offer checks, the receipt checks, the count-log checks and the redaction functions) and `serve testnet redaction: 1 of 1` |
+| `build/servetool --testnet --count-log PATH` with the 3 inputs not set | `serve testnet absent input: 1 of 1`: exit code 1, `FAIL: serve testnet: GAVEL_PAY_TO is necessary`, `serve testnet: 0 of 4` and no count log file |
+| `build/servetool --testnet-negative KIND` | `serve testnet negatives: 4 of 4`: exit code 1 and `FAIL: serve negative KIND: ` for `testnet-mainnet`, `testnet-overcap`, `testnet-replay` and `testnet-leak` |
+
+The block also fails if the output of one of these commands has a hex
+prefix.
+
+### The recorded run
+
+No live run is recorded and none is planned (`Q-S18b-8 (a)`,
+2026-12-08, as `rampart-lang` `417d39f`). The project does no live run
+of the public test-network row and records none. The row stays built
+and tested offline: `make check` does the 4 checks against
+`build/x402stub` (`serve testnet selftest: 4 of 4`), the absent-input
+row and the 4 negative kinds. An operator can do the run with the
+operator's own inputs: the subsections above give the proxy, the
+payment value, the output and the exit codes.

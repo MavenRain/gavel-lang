@@ -28,7 +28,7 @@ REPORT_TOOL = test/reporttool.c
 MCP_TOOL = test/mcptool.c
 # The langc serve offline stub facilitator and check runner (S18).
 X402_STUB = test/x402stub.c host/jsonin.c src/front/base.c src/crypto/keccak.c
-SERVE_TOOL = test/servetool.c $(SERVE) src/mcp.c $(B64) $(X402) $(JSON) src/front/base.c
+SERVE_TOOL = test/servetool.c $(SERVE) src/mcp.c $(B64) $(X402) $(JSON) src/front/base.c src/crypto/keccak.c
 JSON_TOOL = test/jsontool.c $(JSON) src/front/base.c
 TFHE_TOOL = test/tfhetool.c $(JSON) src/front/base.c
 BRISTOL_TOOL = test/bristoltool.c src/front/base.c
@@ -40,7 +40,7 @@ CRYPTO = src/crypto/u256.c src/crypto/bn254.c src/crypto/keccak.c src/crypto/pos
 CRYPTO_TOOL = test/cryptotool.c $(CRYPTO)
 HEADERS = $(wildcard src/*.h src/front/*.h src/crypto/*.h host/*.h)
 
-.PHONY: build check check-clang check-member-full clean
+.PHONY: build check check-clang check-member-full check-testnet clean
 
 build: build/langc build/fronttool build/pathtool build/notraptool build/cryptotool build/enginetool build/gaveld build/reporttool build/jsontool build/tfhetool build/bristoltool build/wrktool build/membertool build/mcptool build/x402stub build/servetool
 
@@ -140,6 +140,11 @@ check-member-full: build/langc build/gaveld build/wrktool build/membertool
 	trap 'rm -rf "$$tmp"' EXIT; \
 	build/langc --kit build domain/wrk.lang -o "$$tmp/wrk.wasm" && \
 	build/membertool "$$tmp/wrk.wasm" --full
+
+# The base-sepolia row (S18b, Q-S18b-1..8 (a)). Needs 3 operator inputs
+# (docs/SERVE.md). It is not a part of `make check`.
+check-testnet: build/langc build/servetool
+	build/servetool --testnet --count-log build/testnet-count.tsv
 
 clean:
 	rm -rf build

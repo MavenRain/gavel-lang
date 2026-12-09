@@ -4,6 +4,49 @@ This file is for coding agents that work in this repo or meet gavel-lang
 code. It is a DRAFT at S0. Slice S20 makes it final (`docs/PLAN.md`
 section 12).
 
+## State at S18b
+
+- S18b adds the Base Sepolia test-network row, built and tested offline
+  (`docs/SERVE.md` section `The public test-network row`,
+  `Q-S18b-1..8 (a)`, `D-S18b-1..6`), ported from the `rampart-lang` S19
+  row. `src/` is byte-equal to S18. The edits are in `test/servetool.c`,
+  `Makefile`, `test/gate.sh` and the docs.
+  - `build/servetool --testnet` and the fail-closed target
+    `make check-testnet`: 4 checks on `POST /v1/tools/list-base`
+    (`unpaid 402`, `verify refusal`, `paid call`, `replay refusal`) on
+    `base-sepolia`/`eip155:84532` only, with the inputs `GAVEL_PAY_TO`,
+    `GAVEL_FACILITATOR_URL` (a local TLS proxy on `127.0.0.1`) and the
+    pre-signed `GAVEL_X402_PAYMENT`; spend cap `10000` atomic units; 20
+    input checks P1..P20 before the first request (P10 and P12 with the
+    exact letter case); stop rule; count-log checks; pass/fail rows only
+    with no hex-prefix value in any output (`Q-S18b-5 (a)`).
+  - `test/gate.sh` adds the S18b block (8 kept lines, 84 in total:
+    `serve testnet selftest: 4 of 4`, `serve testnet stub stats: 1 of 1`,
+    `serve testnet count log: 1 of 1`, `serve testnet stop rule: 1 of 1`,
+    `serve testnet guards: 35 of 35`, `serve testnet redaction: 1 of 1`,
+    `serve testnet absent input: 1 of 1`,
+    `serve testnet negatives: 4 of 4`; solo S18b block CPU `0.09 s`, max
+    RSS `10.0 MiB`). `build/x402stub` is the facilitator; the block makes
+    no call to a public network.
+  - Baseline gate on `2ce08ac`: 76 kept lines identical to
+    `W/s18/gate-s18-u4-want.txt` (`1e570ed4`). Full u4 gate GREEN
+    (`make -B check`): `rc 0`, `guard none`, 84 kept lines identical to
+    `W/s18b/gate-s18b-u4-want.txt` (`7f87cb65`, 76 base lines
+    byte-equal), 0 failures, `1208.6 s` children CPU, `1376496 KiB` peak
+    tree RSS, `build/servetool` `47fddc2b` (15 of 16 binaries equal to
+    the baseline).
+  - S18b u5 hand mutants (`W/s18b/u5-mutants.md` `65f37ae1`,
+    `W/s18b/u5-run.json` `1d5232e9`): 20 of 25 KILLED across the targets
+    M1..M9 in `test/servetool.c`; 5 SURVIVED (3 equivalent: M1b, M4f,
+    M6a; 2 at the limit of the test oracle: M4a, M9b).
+- The live run is WITHDRAWN (`Q-S18b-8 (a)`, 2026-12-08, as
+  `rampart-lang` `417d39f`): the project does no live run of the row and
+  records none. An operator can run `make check-testnet` with the
+  operator's own inputs. A session does not run it (`Rules for changes`).
+- Next is S19 (`server.json`, `openapi.yaml`, `llms.txt`, `funding.json`,
+  `.github/FUNDING.yml`). `docs/PLAN.md` section 12 has rows S9b to S18b.
+  The rest of the state is as at S18.
+
 ## State at S18
 
 - S18 adds offline `langc serve` (`docs/SERVE.md`, `Q-S18-1..12 (a)`,
@@ -655,3 +698,11 @@ Q-S17-1 (a), Q-S18-1 (a)):
   not give.
 - Do not put a wallet address, a facilitator URL or a key in the repo.
   These are USER inputs.
+- Do not run `make check-testnet`, and do not run
+  `build/servetool --testnet` with the 3 inputs set. A session sends 0
+  requests to a facilitator and 0 public requests (`Q-S18b-4 (a)`), and
+  the project does no live run (`Q-S18b-8 (a)`).
+- Do not put a hex-prefix wallet address, payment header, signature or
+  transaction hash in a doc, a log or a work file (`Q-S18b-5 (a)`). The
+  public contract metadata that `docs/SERVE.md` has now is the only
+  exception.

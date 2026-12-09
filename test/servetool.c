@@ -1,16 +1,19 @@
-/* servetool: unit, startup, stub, routes, http, x402, count-log and negative
- * checks for `langc serve` (S18 u2/u3/u4, Q-S18-1..9 (a); port of
- * rampart-lang a14f8ef test/servetool.c).
+/* servetool: unit, startup, stub, routes, http, x402, count-log, negative and
+ * testnet checks for `langc serve` (S18 u2/u3/u4, Q-S18-1..9 (a); S18b u3,
+ * Q-S18b-1..8 (a); port of rampart-lang a14f8ef and 417d39f test/servetool.c).
  *
  * Modes:
- *   --unit      : in-process unit checks (`serve unit: N passed`)
- *   --startup   : CLI/env/signal startup checks (`serve startup: N of N`)
- *   --stub      : x402stub facilitator checks (`serve stub: N passed`)
- *   --routes    : live paid tool and /mcp tool checks (`serve routes: N of N`)
- *   --http      : live HTTP and /mcp protocol checks (`serve http: N passed`)
- *   --x402      : live x402 payment/refusal/replay checks (`serve x402: N passed`)
- *   --count-log : live --count-log 6-state TSV checks (`serve count log: 1 of 1`)
- *   --negatives : facilitator upstream/502 and exit-2 checks (`serve negatives: N of N`)
+ *   --unit                         : in-process unit checks (`serve unit: N passed`)
+ *   --startup                      : CLI/env/signal startup checks (`serve startup: N of N`)
+ *   --stub                         : x402stub facilitator checks (`serve stub: N passed`)
+ *   --routes                       : live paid tool and /mcp tool checks (`serve routes: N of N`)
+ *   --http                         : live HTTP and /mcp protocol checks (`serve http: N passed`)
+ *   --x402                         : live x402 payment/refusal/replay checks (`serve x402: N passed`)
+ *   --count-log                    : live --count-log 6-state TSV checks (`serve count log: 1 of 1`)
+ *   --negatives                    : facilitator upstream/502 and exit-2 checks (`serve negatives: N of N`)
+ *   --testnet --count-log PATH     : base-sepolia 4-check harness (`serve testnet: 4 of 4`)
+ *   --testnet-selftest --count-log PATH : offline loopback testnet harness selftest
+ *   --testnet-negative KIND        : single testnet defect check (exit 1 on caught defect)
  *
  * Uses pipe, fork, execv and poll, with no shell. `--count-log` creates a
  * temporary directory under /tmp and removes it before exit.
@@ -29,6 +32,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +44,7 @@
 #include <unistd.h>
 
 #include "b64.h"
+#include "crypto/keccak.h"
 #include "jsonin.h"
 #include "mcp.h"
 #include "serve.h"
@@ -55,9 +60,26 @@
 #define NEGATIVES_CHECKS 8
 #define SERVE_ARENA_BYTES ((size_t)8 << 20)
 #define IO_TIMEOUT_MS 10000
+#define TESTNET_CHECKS 4
+#define TN_GUARD_CHECKS 35
+#define TN_SPEND_CAP 10000UL
+#define TN_PRICE "10000"
+#define TN_NETWORK "base-sepolia"
+#define TN_CAIP2 "eip155:84532"
+#define TN_TOOL_TARGET "/v1/tools/list-base"
+#define TN_IO_TIMEOUT_MS 70000
+#define TN_VALID_MARGIN_S 60
 
 static const char TEST_PAY_TO[] = "0x1111111111111111111111111111111111111111";
 static const char TEST_PAYER[] = "0x2222222222222222222222222222222222222222";
+#define TN_BOGUS_PAYER TEST_PAYER
+/* Well-formed secp256k1 signature (r on curve with even y, low-s, v=0x1b)
+   starting with 0xbad so x402stub refuses it and a live facilitator recovers
+   a non-matching signer without throwing. */
+#define TN_BOGUS_SIG                                                   \
+  "0xbad0000000000000000000000000000000000000000000000000000000000002" \
+  "1111111111111111111111111111111111111111111111111111111111111111"   \
+  "1b"
 
 typedef struct {
   char *data;
@@ -1330,8 +1352,8 @@ static int http_post_hdr_tcp(const X402Url *url, const char *target, const char 
   return http_req_tcp(url, "POST", target, extra_hdrs, body, strlen(body), rep);
 }
 
-static int http_post_tcp(const X402Url *url, const char *target, const char *body, const char *pay_sig,
-                         HttpReply *rep) {
+static int http_post_tcp_ms(const X402Url *url, const char *target, const char *body, const char *pay_sig,
+                            HttpReply *rep, int timeout_ms) {
   Buf req = {0};
   char head[512];
   size_t blen = strlen(body);
@@ -1346,9 +1368,14 @@ static int http_post_tcp(const X402Url *url, const char *target, const char *bod
          buf_add(&req, "\r\n", 2);
   }
   ok = ok && buf_add(&req, "\r\n", 2) && buf_add(&req, body, blen);
-  if (ok) ok = http_raw_tcp_ms(url, req.data, req.len, rep, IO_TIMEOUT_MS);
+  if (ok) ok = http_raw_tcp_ms(url, req.data, req.len, rep, timeout_ms);
   free(req.data);
   return ok;
+}
+
+static int http_post_tcp(const X402Url *url, const char *target, const char *body, const char *pay_sig,
+                         HttpReply *rep) {
+  return http_post_tcp_ms(url, target, body, pay_sig, rep, IO_TIMEOUT_MS);
 }
 
 static int json_ulong_member(const JsonValue *obj, const char *key, unsigned long *out) {
@@ -1380,32 +1407,54 @@ static int stub_get_stats(const X402Url *stub_url, StubStats *st) {
   return ok;
 }
 
-static int build_payment_json(const char *scheme, const char *caip2, const char *amount, const char *asset,
-                              const char *pay_to, const char *sig, const char *nonce, const char *auth_val,
-                              int version, char *dst, size_t cap, size_t *out_len) {
+static int build_payment_json_for(const char *scheme, const char *caip2, const char *amount, const char *asset,
+                                  const char *pay_to, const char *sig, const char *from, const char *valid_before,
+                                  const char *nonce, const char *auth_val, int version, char *dst, size_t cap,
+                                  size_t *out_len) {
   int n = snprintf(dst, cap,
                    "{\"x402Version\":%d,\"accepted\":{\"scheme\":\"%s\",\"network\":\"%s\","
                    "\"amount\":\"%s\",\"asset\":\"%s\",\"payTo\":\"%s\"},"
                    "\"payload\":{\"signature\":\"%s\",\"authorization\":{\"from\":\"%s\","
-                   "\"to\":\"%s\",\"value\":\"%s\",\"validAfter\":\"0\",\"validBefore\":\"9999999999\","
+                   "\"to\":\"%s\",\"value\":\"%s\",\"validAfter\":\"0\",\"validBefore\":\"%s\","
                    "\"nonce\":\"%s\"}}}",
-                   version, scheme, caip2, amount, asset, pay_to, sig, TEST_PAYER, pay_to, auth_val, nonce);
+                   version, scheme, caip2, amount, asset, pay_to, sig, from, pay_to, auth_val, valid_before, nonce);
   if (n <= 0 || (size_t)n >= cap) return 0;
   *out_len = (size_t)n;
   return 1;
 }
 
-static int build_payment_header(const X402Network *net, const char *pay_to, const char *amount, const char *sig,
-                                const char *nonce, const char *auth_val, char *hdr, size_t cap) {
-  char json[2048];
-  size_t jlen = 0;
-  size_t hlen = 0;
-  return build_payment_json("exact", net->caip2, amount, net->asset, pay_to, sig, nonce, auth_val, 2, json,
-                            sizeof json, &jlen) &&
-         x402_header_encode(json, jlen, hdr, cap, &hlen);
+static int build_payment_json(const char *scheme, const char *caip2, const char *amount, const char *asset,
+                              const char *pay_to, const char *sig, const char *nonce, const char *auth_val,
+                              int version, char *dst, size_t cap, size_t *out_len) {
+  return build_payment_json_for(scheme, caip2, amount, asset, pay_to, sig, TEST_PAYER, "9999999999", nonce, auth_val,
+                                version, dst, cap, out_len);
 }
 
-static int check_402_challenge(const HttpReply *rep, const char *want_url, const char *want_err) {
+static int build_payment_header_for(const X402Network *net, const char *pay_to, const char *amount, const char *sig,
+                                    const char *from, const char *valid_before, const char *nonce,
+                                    const char *auth_val, char *hdr, size_t cap) {
+  char json[2048];
+  size_t hlen = 0;
+  int n = snprintf(json, sizeof json,
+                   "{\"x402Version\":2,\"accepted\":{\"scheme\":\"exact\",\"network\":\"%s\","
+                   "\"amount\":\"%s\",\"asset\":\"%s\",\"payTo\":\"%s\",\"maxTimeoutSeconds\":60,"
+                   "\"extra\":{\"name\":\"%s\",\"version\":\"%s\"}},"
+                   "\"payload\":{\"signature\":\"%s\",\"authorization\":{\"from\":\"%s\","
+                   "\"to\":\"%s\",\"value\":\"%s\",\"validAfter\":\"0\",\"validBefore\":\"%s\","
+                   "\"nonce\":\"%s\"}}}",
+                   net->caip2, amount, net->asset, pay_to, net->eip712_name, net->eip712_version, sig, from, pay_to,
+                   auth_val, valid_before, nonce);
+  return n > 0 && (size_t)n < sizeof json && x402_header_encode(json, (size_t)n, hdr, cap, &hlen);
+}
+
+static int build_payment_header(const X402Network *net, const char *pay_to, const char *amount, const char *sig,
+                                const char *nonce, const char *auth_val, char *hdr, size_t cap) {
+  return build_payment_header_for(net, pay_to, amount, sig, TEST_PAYER, "9999999999", nonce, auth_val, hdr, cap);
+}
+
+static int check_402_challenge_to(const HttpReply *rep, const X402Network *net, const X402Price *price,
+                                  const char *want_url, const char *want_err, const char *pay_to) {
+  const char *err_txt = want_err != NULL ? want_err : "payment required";
   char b64[8192];
   size_t blen = 0;
   Arena arena;
@@ -1414,26 +1463,34 @@ static int check_402_challenge(const HttpReply *rep, const char *want_url, const
   const JsonValue *res;
   const JsonValue *acc;
   const JsonValue *item;
-  const X402Network *sep = x402_network("base-sepolia");
-  int ok = sep != NULL && rep->status == 402 && rep->has_cache && strcmp(rep->hdr_cache.data, "no-store") == 0 &&
-           rep->has_pay_req && rep->body.data != NULL &&
-           x402_header_encode(rep->body.data, rep->body.len, b64, sizeof b64, &blen) &&
+  const JsonValue *extra;
+  int ok = net != NULL && price != NULL && rep->status == 402 && rep->has_cache &&
+           strcmp(rep->hdr_cache.data, "no-store") == 0 && rep->has_pay_req && !rep->has_pay_resp &&
+           rep->body.data != NULL && x402_header_encode(rep->body.data, rep->body.len, b64, sizeof b64, &blen) &&
            rep->hdr_pay_req.len == blen && memcmp(rep->hdr_pay_req.data, b64, blen) == 0;
   if (!ok) return 0;
   arena_init(&arena, SERVE_ARENA_BYTES);
   diag_init(&diag);
   ok = json_parse(&arena, rep->body.data, rep->body.len, &root, &diag) && root.kind == JSON_OBJECT &&
-       json_num_eq(&root, "x402Version", "2");
-  if (ok && want_err != NULL) ok = json_str_eq(&root, "error", want_err);
+       json_num_eq(&root, "x402Version", "2") && json_str_eq(&root, "error", err_txt);
   res = ok ? json_member(&root, "resource") : NULL;
   acc = ok ? json_member(&root, "accepts") : NULL;
   item = acc != NULL && acc->kind == JSON_ARRAY && acc->count == 1 ? acc->first : NULL;
-  ok = ok && res != NULL && item != NULL && json_str_eq(item, "scheme", "exact") &&
-       json_str_eq(item, "network", sep->caip2) && json_str_eq(item, "amount", "10000") &&
-       json_str_eq(item, "asset", sep->asset) && json_str_eq(item, "payTo", TEST_PAY_TO);
+  extra = item != NULL && item->kind == JSON_OBJECT ? json_member(item, "extra") : NULL;
+  ok = ok && res != NULL && res->kind == JSON_OBJECT && json_str_eq(res, "mimeType", "application/json") &&
+       item != NULL && item->kind == JSON_OBJECT && json_str_eq(item, "scheme", "exact") &&
+       json_str_eq(item, "network", net->caip2) && json_str_eq(item, "amount", price->amount) &&
+       json_str_eq(item, "asset", net->asset) && json_str_eq(item, "payTo", pay_to) &&
+       json_num_eq(item, "maxTimeoutSeconds", "60") && extra != NULL && extra->kind == JSON_OBJECT &&
+       json_str_eq(extra, "name", net->eip712_name) && json_str_eq(extra, "version", net->eip712_version);
   if (ok && want_url != NULL) ok = json_str_eq(res, "url", want_url);
   arena_release(&arena);
   return ok;
+}
+
+static int check_402_challenge(const HttpReply *rep, const char *want_url, const char *want_err) {
+  return check_402_challenge_to(rep, x402_network("base-sepolia"), x402_price("list-base"), want_url, want_err,
+                                TEST_PAY_TO);
 }
 
 static int check_pay_resp_header(const HttpReply *rep) {
@@ -2721,6 +2778,1532 @@ static int run_count_log(void) {
   return passed == COUNT_LOG_CHECKS ? 0 : 1;
 }
 
+
+/* ---- Base Sepolia test-network harness (S18b, Q-S18b-1..8 (a)) ---- */
+
+enum {
+  TN_REFUSED_NONE = 0,
+  TN_REFUSED_VERIFY = 1,
+  TN_REFUSED_SETTLE = 2
+};
+
+typedef struct {
+  const char *pay_to;
+  const char *facilitator;
+  const char *payment;
+} TnInputs;
+
+typedef struct {
+  TnInputs in;
+  X402Url fac;
+  const X402Network *net;
+  const X402Price *price;
+} TnConfig;
+
+typedef struct {
+  int passed;
+  int clog_ok;
+  int refused_at;
+  int leak;
+} TnResult;
+
+typedef struct {
+  FILE *f;
+  Buf *cap;
+  int leak;
+} TnOut;
+
+static void hex_keccak256_str(const char *text, char out[67]) {
+  static const char hex[] = "0123456789abcdef";
+  unsigned char d[32];
+  size_t i;
+  keccak256((const unsigned char *)text, strlen(text), d);
+  out[0] = '0';
+  out[1] = 'x';
+  for (i = 0; i < 32; i++) {
+    out[2 + i * 2] = hex[(d[i] >> 4) & 15];
+    out[3 + i * 2] = hex[d[i] & 15];
+  }
+  out[66] = '\0';
+}
+
+static int tn_is_hex(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+static int tn_has_leak_pattern(const char *s) {
+  size_t i;
+  size_t hex_run = 0;
+  for (i = 0; s[i] != '\0'; i++) {
+    if (s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X')) {
+      return 1;
+    }
+    hex_run = tn_is_hex(s[i]) ? hex_run + 1 : 0;
+    if (hex_run >= 16) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int tn_ascii_ieq(const char *a, const char *b) {
+  size_t i;
+  if (a == NULL || b == NULL) {
+    return 0;
+  }
+  for (i = 0; a[i] != '\0' && b[i] != '\0'; i++) {
+    char ca = a[i] >= 'A' && a[i] <= 'Z' ? (char)(a[i] - 'A' + 'a') : a[i];
+    char cb = b[i] >= 'A' && b[i] <= 'Z' ? (char)(b[i] - 'A' + 'a') : b[i];
+    if (ca != cb) {
+      return 0;
+    }
+  }
+  return a[i] == '\0' && b[i] == '\0';
+}
+
+static int tn_parse_u64(const char *s, uint64_t *out) {
+  uint64_t v = 0;
+  size_t i;
+  if (s == NULL || s[0] == '\0' || (s[0] == '0' && s[1] != '\0')) {
+    return 0;
+  }
+  for (i = 0; s[i] != '\0'; i++) {
+    uint64_t d;
+    if (s[i] < '0' || s[i] > '9') {
+      return 0;
+    }
+    d = (uint64_t)(s[i] - '0');
+    if (v > (UINT64_MAX - d) / 10) {
+      return 0;
+    }
+    v = v * 10 + d;
+  }
+  *out = v;
+  return 1;
+}
+
+static int tn_hex_bytes_exact(const char *s, size_t bytes) {
+  size_t i;
+  size_t need = 2 + bytes * 2;
+  if (s == NULL || strlen(s) != need || s[0] != '0' || s[1] != 'x') {
+    return 0;
+  }
+  for (i = 2; i < need; i++) {
+    if (!tn_is_hex(s[i])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int tn_hex_bytes_min(const char *s, size_t min_bytes) {
+  size_t len;
+  size_t i;
+  if (s == NULL || s[0] != '0' || s[1] != 'x') {
+    return 0;
+  }
+  len = strlen(s);
+  if (len < 2 + min_bytes * 2 || (len % 2) != 0) {
+    return 0;
+  }
+  for (i = 2; i < len; i++) {
+    if (!tn_is_hex(s[i])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static const char *tn_json_str(const JsonValue *obj, const char *key) {
+  const JsonValue *v = json_member(obj, key);
+  if (v == NULL || v->kind != JSON_STRING || strlen(v->text) != v->len) {
+    return NULL;
+  }
+  return v->text;
+}
+
+static void tn_say(TnOut *o, const char *fmt, ...) {
+  char buf[512];
+  const char *line = buf;
+  size_t len;
+  va_list ap;
+  int n;
+  if (o == NULL) {
+    return;
+  }
+  va_start(ap, fmt);
+  n = vsnprintf(buf, sizeof buf, fmt, ap);
+  va_end(ap);
+  if (n < 0 || (size_t)n >= sizeof buf) {
+    buf[sizeof buf - 1] = '\0';
+    line = "FAIL: serve testnet: redaction";
+    o->leak = 1;
+  } else if (tn_has_leak_pattern(buf)) {
+    line = "FAIL: serve testnet: redaction";
+    o->leak = 1;
+  }
+  len = strlen(line);
+  if (o->f != NULL) {
+    fwrite(line, 1, len, o->f);
+    fputc('\n', o->f);
+  }
+  if (o->cap != NULL) {
+    (void)buf_add(o->cap, line, len);
+    (void)buf_add(o->cap, "\n", 1);
+  }
+}
+
+static int tn_reason_safe(const char *s) {
+  size_t i;
+  size_t len;
+  if (s == NULL || s[0] == '\0') {
+    return 0;
+  }
+  len = strlen(s);
+  if (len > 63) {
+    return 0;
+  }
+  for (i = 0; i < len; i++) {
+    char c = s[i];
+    int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' ||
+             c == ':' || c == '-' || c == ' ';
+    if (!ok) {
+      return 0;
+    }
+  }
+  return !tn_has_leak_pattern(s);
+}
+
+static const char *tn_guard_text(int guard) {
+  static const char *const texts[20] = {
+    "GAVEL_PAY_TO is necessary",
+    "GAVEL_PAY_TO is not an address",
+    "GAVEL_FACILITATOR_URL is necessary",
+    "GAVEL_FACILITATOR_URL must be an http:// base URL",
+    "GAVEL_FACILITATOR_URL must have the host 127.0.0.1",
+    "GAVEL_X402_PAYMENT is necessary",
+    "GAVEL_X402_PAYMENT is not a PAYMENT-SIGNATURE value",
+    "payment: accepted.scheme is not exact",
+    "payment: accepted.network is not eip155:84532",
+    "payment: accepted.asset is not the base-sepolia USDC contract",
+    "payment: accepted.amount is not 10000",
+    "payment: accepted.payTo is not GAVEL_PAY_TO",
+    "payment: authorization.to is not GAVEL_PAY_TO",
+    "payment: authorization.from is not an address",
+    "payment: authorization.from is GAVEL_PAY_TO",
+    "payment: authorization.value is not 10000",
+    "payment: authorization.validAfter is in the future",
+    "payment: authorization.validBefore is less than 60 s from now",
+    "payment: authorization.nonce is not 32 bytes of hex",
+    "payment: payload.signature is not 65 or more bytes of hex",
+  };
+  if (guard < 1 || guard > 20) {
+    return "preflight guard failed";
+  }
+  return texts[guard - 1];
+}
+
+static int tn_preflight_fields(const JsonValue *accepted, const JsonValue *payload, const JsonValue *auth,
+                               const TnConfig *cfg, long long now) {
+  const char *s;
+  uint64_t u = 0;
+  s = tn_json_str(accepted, "scheme");
+  if (s == NULL || strcmp(s, "exact") != 0) return 8;
+  s = tn_json_str(accepted, "network");
+  if (s == NULL || strcmp(s, TN_CAIP2) != 0) return 9;
+  s = tn_json_str(accepted, "asset");
+  if (s == NULL || strcmp(s, cfg->net->asset) != 0) return 10;
+  s = tn_json_str(accepted, "amount");
+  if (s == NULL || strcmp(s, TN_PRICE) != 0 || !tn_parse_u64(s, &u) || u > TN_SPEND_CAP) return 11;
+  s = tn_json_str(accepted, "payTo");
+  if (s == NULL || strcmp(s, cfg->in.pay_to) != 0) return 12;
+  s = tn_json_str(auth, "to");
+  if (s == NULL || !tn_ascii_ieq(s, cfg->in.pay_to)) return 13;
+  s = tn_json_str(auth, "from");
+  if (s == NULL || !x402_address_ok(s)) return 14;
+  if (tn_ascii_ieq(s, cfg->in.pay_to)) return 15;
+  s = tn_json_str(auth, "value");
+  if (s == NULL || strcmp(s, TN_PRICE) != 0 || !tn_parse_u64(s, &u) || u != TN_SPEND_CAP) return 16;
+  s = tn_json_str(auth, "validAfter");
+  if (s == NULL || !tn_parse_u64(s, &u) || now < 0 || u > (uint64_t)now) return 17;
+  s = tn_json_str(auth, "validBefore");
+  if (s == NULL || !tn_parse_u64(s, &u) || now < 0 || u < (uint64_t)now + (uint64_t)TN_VALID_MARGIN_S) return 18;
+  s = tn_json_str(auth, "nonce");
+  if (!tn_hex_bytes_exact(s, 32)) return 19;
+  s = tn_json_str(payload, "signature");
+  if (!tn_hex_bytes_min(s, 65)) return 20;
+  return 0;
+}
+
+static int tn_preflight(const TnInputs *in, long long now, TnConfig *cfg) {
+  static char dec[X402_HEADER_MAX + 1];
+  size_t plen = 0;
+  size_t dec_len = 0;
+  Arena arena;
+  Diag diag;
+  JsonValue root;
+  const JsonValue *accepted;
+  const JsonValue *payload;
+  const JsonValue *auth;
+  int fail = 0;
+  memset(cfg, 0, sizeof *cfg);
+  if (in == NULL) return 1;
+  cfg->in = *in;
+  cfg->net = x402_network(TN_NETWORK);
+  cfg->price = x402_price("list-base");
+  if (cfg->net == NULL || cfg->price == NULL) return 1;
+  if (in->pay_to == NULL || in->pay_to[0] == '\0') return 1;
+  if (!x402_address_ok(in->pay_to)) return 2;
+  if (in->facilitator == NULL || in->facilitator[0] == '\0') return 3;
+  if (!x402_url_parse(in->facilitator, &cfg->fac)) return 4;
+  if (strcmp(cfg->fac.host, "127.0.0.1") != 0) return 5;
+  if (in->payment == NULL || in->payment[0] == '\0') return 6;
+  plen = strlen(in->payment);
+  if (plen == 0 || plen > X402_HEADER_MAX) return 7;
+  if (!b64_decode(in->payment, plen, (unsigned char *)dec, sizeof dec - 1, &dec_len) || dec_len == 0 ||
+      memchr(dec, '\0', dec_len) != NULL) {
+    return 7;
+  }
+  dec[dec_len] = '\0';
+  arena_init(&arena, SERVE_ARENA_BYTES);
+  diag_init(&diag);
+  if (!json_parse(&arena, dec, dec_len, &root, &diag) || root.kind != JSON_OBJECT ||
+      !json_num_eq(&root, "x402Version", "2")) {
+    arena_release(&arena);
+    return 7;
+  }
+  accepted = json_member(&root, "accepted");
+  payload = json_member(&root, "payload");
+  auth = (payload != NULL && payload->kind == JSON_OBJECT) ? json_member(payload, "authorization") : NULL;
+  if (accepted == NULL || accepted->kind != JSON_OBJECT || payload == NULL || payload->kind != JSON_OBJECT ||
+      auth == NULL || auth->kind != JSON_OBJECT) {
+    arena_release(&arena);
+    return 7;
+  }
+  fail = tn_preflight_fields(accepted, payload, auth, cfg, now);
+  arena_release(&arena);
+  return fail;
+}
+
+
+/* ---- S18b testnet harness part 2 ---- */
+
+static int tn_post(const X402Url *srv, const char *pay_sig, HttpReply *rep) {
+  return http_post_tcp_ms(srv, TN_TOOL_TARGET, "{}", pay_sig, rep, TN_IO_TIMEOUT_MS);
+}
+
+static void tn_reply_error(const HttpReply *rep, char *dst, size_t cap) {
+  Arena arena;
+  Diag diag;
+  JsonValue root;
+  const char *err = NULL;
+  if (cap == 0) return;
+  dst[0] = '\0';
+  if (rep->body.data == NULL || rep->body.len == 0) return;
+  arena_init(&arena, SERVE_ARENA_BYTES);
+  diag_init(&diag);
+  if (json_parse(&arena, rep->body.data, rep->body.len, &root, &diag) && root.kind == JSON_OBJECT) {
+    err = tn_json_str(&root, "error");
+  }
+  if (err != NULL && strlen(err) < cap) {
+    strcpy(dst, err);
+  }
+  arena_release(&arena);
+}
+
+static int tn_check_refusal(const HttpReply *rep) {
+  Arena arena;
+  Diag diag;
+  JsonValue root;
+  const char *err;
+  int ok = 0;
+  if (rep->status != 402 || !rep->has_pay_req || rep->hdr_pay_req.len == 0 || rep->has_pay_resp) {
+    return 0;
+  }
+  arena_init(&arena, SERVE_ARENA_BYTES);
+  diag_init(&diag);
+  if (json_parse(&arena, rep->body.data, rep->body.len, &root, &diag) && root.kind == JSON_OBJECT) {
+    err = tn_json_str(&root, "error");
+    ok = json_member(&root, "content") == NULL && err != NULL && err[0] != '\0' &&
+         strcmp(err, "payment required") != 0 && strcmp(err, "invalid PAYMENT-SIGNATURE header") != 0;
+  }
+  arena_release(&arena);
+  return ok;
+}
+
+static int tn_check_tool_body(const HttpReply *rep) {
+  Arena arena;
+  Diag diag;
+  JsonValue root;
+  const JsonValue *is_err;
+  const JsonValue *content;
+  const JsonValue *item;
+  const char *typ;
+  const char *txt;
+  int ok = 0;
+  if (rep->body.data == NULL || rep->body.len == 0) return 0;
+  arena_init(&arena, SERVE_ARENA_BYTES);
+  diag_init(&diag);
+  if (json_parse(&arena, rep->body.data, rep->body.len, &root, &diag) && root.kind == JSON_OBJECT) {
+    is_err = json_member(&root, "isError");
+    content = json_member(&root, "content");
+    item = (content != NULL && content->kind == JSON_ARRAY && content->count >= 1) ? content->first : NULL;
+    typ = (item != NULL && item->kind == JSON_OBJECT) ? tn_json_str(item, "type") : NULL;
+    txt = (item != NULL && item->kind == JSON_OBJECT) ? tn_json_str(item, "text") : NULL;
+    ok = is_err != NULL && is_err->kind == JSON_FALSE && typ != NULL && strcmp(typ, "text") == 0 && txt != NULL &&
+         strstr(txt, "AucID type family domain/domain.lang:") != NULL;
+  }
+  arena_release(&arena);
+  return ok;
+}
+
+static int tn_check_payment_response(const HttpReply *rep, const X402Network *net) {
+  static unsigned char dec[X402_REPLY_MAX];
+  size_t dec_len = 0;
+  Arena arena;
+  Diag diag;
+  JsonValue root;
+  const JsonValue *suc;
+  const JsonValue *payer;
+  const char *tx;
+  const char *net_s;
+  int ok = 0;
+  if (rep->status != 200 || !rep->has_pay_resp || rep->hdr_pay_resp.len == 0 || rep->has_pay_req) {
+    return 0;
+  }
+  if (!b64_decode(rep->hdr_pay_resp.data, rep->hdr_pay_resp.len, dec, sizeof dec, &dec_len)) {
+    return 0;
+  }
+  arena_init(&arena, SERVE_ARENA_BYTES);
+  diag_init(&diag);
+  if (json_parse(&arena, (const char *)dec, dec_len, &root, &diag) && root.kind == JSON_OBJECT) {
+    suc = json_member(&root, "success");
+    tx = tn_json_str(&root, "transaction");
+    net_s = tn_json_str(&root, "network");
+    payer = json_member(&root, "payer");
+    ok = suc != NULL && suc->kind == JSON_TRUE && tn_hex_bytes_exact(tx, 32) && net_s != NULL &&
+         strcmp(net_s, net->caip2) == 0 &&
+         (payer == NULL || x402_address_ok(tn_json_str(&root, "payer")));
+  }
+  arena_release(&arena);
+  return ok;
+}
+
+static int tn_col_eq(const char *p, size_t n, const char *want) {
+  size_t wlen = strlen(want);
+  return n == wlen && memcmp(p, want, n) == 0;
+}
+
+static int tn_parse_u64_n(const char *s, size_t n, uint64_t *out) {
+  char tmp[32];
+  if (n == 0 || n >= sizeof tmp) {
+    return 0;
+  }
+  memcpy(tmp, s, n);
+  tmp[n] = '\0';
+  return tn_parse_u64(tmp, out);
+}
+
+static int tn_buf_has_leak(const char *data, size_t len) {
+  size_t i;
+  size_t hex_run = 0;
+  for (i = 0; i < len; i++) {
+    if (data[i] == '0' && i + 1 < len && (data[i + 1] == 'x' || data[i + 1] == 'X')) {
+      return 1;
+    }
+    hex_run = tn_is_hex(data[i]) ? hex_run + 1 : 0;
+    if (hex_run >= 16) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int tn_split_tsv7(const char *line, size_t llen, const char *cols[7], size_t clens[7], int allow_empty) {
+  size_t c = 0;
+  size_t start = 0;
+  size_t k;
+  for (k = 0; k <= llen; k++) {
+    if (k < llen && line[k] != '\t') continue;
+    if (c >= 7) return 0;
+    cols[c] = line + start;
+    clens[c] = k - start;
+    if (!allow_empty && clens[c] == 0) return 0;
+    c++;
+    start = k + 1;
+  }
+  return c == 7;
+}
+
+static int tn_check_count_row(unsigned long row, const char *cols[7], const size_t clens[7], uint64_t amt,
+                              int *got_refused) {
+  switch (row) {
+    case 1:
+      return tn_col_eq(cols[4], clens[4], "402") && tn_col_eq(cols[5], clens[5], "challenge") && amt == 0;
+    case 2:
+      return tn_col_eq(cols[4], clens[4], "402") && tn_col_eq(cols[5], clens[5], "verify_fail") && amt == 0;
+    case 3:
+      return tn_col_eq(cols[4], clens[4], "200") && tn_col_eq(cols[5], clens[5], "settled") && amt != 0;
+    case 4:
+      if (!tn_col_eq(cols[4], clens[4], "402") || amt != 0) return 0;
+      if (tn_col_eq(cols[5], clens[5], "verify_fail")) {
+        *got_refused = TN_REFUSED_VERIFY;
+        return 1;
+      }
+      if (tn_col_eq(cols[5], clens[5], "settle_fail")) {
+        *got_refused = TN_REFUSED_SETTLE;
+        return 1;
+      }
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+static int tn_check_count_log_buf(const char *data, size_t len, int *refused_at) {
+  size_t pos = 0;
+  unsigned long rows = 0;
+  uint64_t sum = 0;
+  int got_refused = TN_REFUSED_NONE;
+  if (refused_at != NULL) *refused_at = TN_REFUSED_NONE;
+  if (data == NULL || len == 0 || memchr(data, '\0', len) != NULL || tn_buf_has_leak(data, len)) return 0;
+  while (pos < len) {
+    const char *nl = memchr(data + pos, '\n', len - pos);
+    size_t llen;
+    const char *cols[7];
+    size_t clens[7];
+    char want_seq[8];
+    uint64_t amt = 0;
+    if (nl == NULL) return 0;
+    llen = (size_t)(nl - (data + pos));
+    if (!tn_split_tsv7(data + pos, llen, cols, clens, 0)) return 0;
+    rows++;
+    if (rows > 4) return 0;
+    snprintf(want_seq, sizeof want_seq, "%lu", rows);
+    if (!tn_col_eq(cols[0], clens[0], want_seq) || !tn_col_eq(cols[1], clens[1], "POST") ||
+        !tn_col_eq(cols[2], clens[2], TN_TOOL_TARGET) || !tn_col_eq(cols[3], clens[3], "list-base")) {
+      return 0;
+    }
+    if (!tn_parse_u64_n(cols[6], clens[6], &amt) || amt > UINT64_MAX - sum) return 0;
+    sum += amt;
+    if (!tn_check_count_row(rows, cols, clens, amt, &got_refused)) return 0;
+    pos = (size_t)(nl - data) + 1;
+  }
+  if (rows != 4 || got_refused == TN_REFUSED_NONE || sum != TN_SPEND_CAP) return 0;
+  if (refused_at != NULL) *refused_at = got_refused;
+  return 1;
+}
+
+static int tn_read_file_buf(const char *path, Buf *out) {
+  FILE *f = fopen(path, "rb");
+  char chunk[4096];
+  size_t n;
+  int ok = f != NULL;
+  memset(out, 0, sizeof *out);
+  while (ok && (n = fread(chunk, 1, sizeof chunk, f)) > 0) {
+    ok = buf_add(out, chunk, n);
+  }
+  if (f != NULL) {
+    ok = ok && !ferror(f);
+    fclose(f);
+  }
+  return ok;
+}
+
+static int tn_check_count_log_file(const char *path, int *refused_at) {
+  Buf b;
+  int ok = tn_read_file_buf(path, &b) && tn_check_count_log_buf(b.data, b.len, refused_at);
+  free(b.data);
+  return ok;
+}
+
+static const char *tn_state_token(const char *p, size_t n) {
+  static const char *const names[6] = {"free", "challenge", "verify_fail", "settle_fail", "settled", "upstream_err"};
+  size_t i;
+  for (i = 0; i < 6; i++) {
+    if (tn_col_eq(p, n, names[i])) return names[i];
+  }
+  return "?";
+}
+
+static int tn_count_log_states(const char *path, char *dst, size_t cap, int *rows_out) {
+  Buf b;
+  size_t pos = 0;
+  size_t out_len = 0;
+  int rows = 0;
+  int ok;
+  if (rows_out != NULL) *rows_out = 0;
+  if (cap == 0) return 0;
+  dst[0] = '\0';
+  ok = tn_read_file_buf(path, &b);
+  while (ok && pos < b.len) {
+    const char *nl = memchr(b.data + pos, '\n', b.len - pos);
+    const char *cols[7];
+    size_t clens[7];
+    const char *tok;
+    size_t tlen;
+    if (nl == NULL || !tn_split_tsv7(b.data + pos, (size_t)(nl - (b.data + pos)), cols, clens, 1)) {
+      ok = 0;
+      break;
+    }
+    tok = tn_state_token(cols[5], clens[5]);
+    tlen = strlen(tok);
+    if ((rows > 0 ? 1 : 0) + tlen + 1 > cap - out_len) {
+      ok = 0;
+      break;
+    }
+    if (rows > 0) dst[out_len++] = ',';
+    memcpy(dst + out_len, tok, tlen);
+    out_len += tlen;
+    dst[out_len] = '\0';
+    rows++;
+    pos = (size_t)(nl - b.data) + 1;
+  }
+  free(b.data);
+  if (rows_out != NULL) *rows_out = rows;
+  return ok && rows > 0;
+}
+
+static void tn_fail_check(TnOut *out, TnOut *err, int num, const char *name, const HttpReply *rep) {
+  char reason[128];
+  tn_say(out, "serve testnet check %d %s: FAIL", num, name);
+  reason[0] = '\0';
+  if (rep != NULL) {
+    tn_reply_error(rep, reason, sizeof reason);
+  }
+  if (tn_reason_safe(reason)) {
+    tn_say(err, "FAIL: serve testnet: %s reason=%s", name, reason);
+  } else {
+    tn_say(err, "FAIL: serve testnet: %s", name);
+  }
+}
+
+static int tn_run_c1(const ServeProc *srv, const TnConfig *cfg, const char *want_url, TnOut *out, TnOut *err,
+                     TnResult *res) {
+  HttpReply rep;
+  uint64_t amt = 0;
+  int sent = tn_post(&srv->url, NULL, &rep);
+  int ok = sent && tn_parse_u64(cfg->price->amount, &amt) && amt <= TN_SPEND_CAP &&
+           strcmp(cfg->price->amount, TN_PRICE) == 0 &&
+           check_402_challenge_to(&rep, cfg->net, cfg->price, want_url, NULL, cfg->in.pay_to);
+  if (ok) {
+    res->passed++;
+    tn_say(out, "serve testnet check 1 unpaid 402: ok");
+  } else {
+    tn_fail_check(out, err, 1, "unpaid 402", sent ? &rep : NULL);
+  }
+  http_reply_free(&rep);
+  return ok;
+}
+
+static int tn_run_c2(const ServeProc *srv, const TnConfig *cfg, long long now, TnOut *out, TnOut *err, TnResult *res) {
+  char c2_hdr[4096];
+  char seed[64];
+  char c2_nonce[67];
+  char vb_str[32];
+  HttpReply rep;
+  int built;
+  int sent = 0;
+  int ok = 0;
+  memset(&rep, 0, sizeof rep);
+  snprintf(seed, sizeof seed, "gavel-s18b-c2-%lld-%ld", now, (long)getpid());
+  hex_keccak256_str(seed, c2_nonce);
+  snprintf(vb_str, sizeof vb_str, "%lld", now + 600);
+  built = build_payment_header_for(cfg->net, cfg->in.pay_to, TN_PRICE, TN_BOGUS_SIG, TN_BOGUS_PAYER, vb_str, c2_nonce,
+                                   TN_PRICE, c2_hdr, sizeof c2_hdr);
+  if (built) {
+    sent = tn_post(&srv->url, c2_hdr, &rep);
+    ok = sent && tn_check_refusal(&rep);
+  }
+  if (ok) {
+    res->passed++;
+    tn_say(out, "serve testnet check 2 verify refusal: ok");
+  } else {
+    tn_fail_check(out, err, 2, "verify refusal", sent ? &rep : NULL);
+  }
+  http_reply_free(&rep);
+  return ok;
+}
+
+static int tn_run_c3(const ServeProc *srv, const TnConfig *cfg, TnOut *out, TnOut *err, TnResult *res) {
+  HttpReply rep;
+  int sent = tn_post(&srv->url, cfg->in.payment, &rep);
+  int ok = sent && tn_check_payment_response(&rep, cfg->net) && tn_check_tool_body(&rep);
+  if (ok) {
+    res->passed++;
+    tn_say(out, "serve testnet check 3 paid call: ok tx_format=ok amount=%s", TN_PRICE);
+  } else {
+    tn_fail_check(out, err, 3, "paid call", sent ? &rep : NULL);
+  }
+  http_reply_free(&rep);
+  return ok;
+}
+
+static int tn_run_c4(const ServeProc *srv, const TnConfig *cfg, TnOut *out, TnOut *err) {
+  HttpReply rep;
+  int sent = tn_post(&srv->url, cfg->in.payment, &rep);
+  int ok = sent && tn_check_refusal(&rep);
+  if (!ok) {
+    tn_fail_check(out, err, 4, "replay refusal", sent ? &rep : NULL);
+  }
+  http_reply_free(&rep);
+  return ok;
+}
+
+static void tn_run_finish_ok(ServeProc *srv, const char *count_log, TnOut *out, TnOut *err, TnResult *res) {
+  int srv_code = -1;
+  int srv_ok;
+  int refused_at = TN_REFUSED_NONE;
+  int clog_ok;
+  const char *at_s;
+  srv_ok = wait_proc_exit(srv, IO_TIMEOUT_MS, &srv_code) && srv_code == 0;
+  kill_proc(srv);
+  clog_ok = tn_check_count_log_file(count_log, &refused_at);
+  res->refused_at = refused_at;
+  res->clog_ok = srv_ok && clog_ok;
+  res->passed++;
+  at_s = refused_at == TN_REFUSED_SETTLE ? "settle" : (refused_at == TN_REFUSED_VERIFY ? "verify" : "unknown");
+  tn_say(out, "serve testnet check 4 replay refusal: ok refused_at=%s", at_s);
+  if (!srv_ok) {
+    tn_say(err, "FAIL: serve testnet: server did not exit 0");
+  } else if (!clog_ok) {
+    tn_say(err, "FAIL: serve testnet: count log");
+  }
+  tn_say(out, "serve testnet count log: %d of 1", res->clog_ok ? 1 : 0);
+  tn_say(out, "serve testnet: %d of %d", res->passed, TESTNET_CHECKS);
+}
+
+static void tn_run_finish_stop(ServeProc *srv, const char *count_log, TnOut *out, TnResult *res) {
+  int srv_code = -1;
+  char states[256];
+  int st_rows = 0;
+  kill(srv->pid, SIGTERM);
+  (void)wait_proc_exit(srv, TN_IO_TIMEOUT_MS, &srv_code);
+  kill_proc(srv);
+  if (tn_count_log_states(count_log, states, sizeof states, &st_rows)) {
+    tn_say(out, "serve testnet: count log states: %s", states);
+  }
+  res->clog_ok = 0;
+  tn_say(out, "serve testnet count log: 0 of 1");
+  tn_say(out, "serve testnet: %d of %d", res->passed, TESTNET_CHECKS);
+}
+
+static int tn_run(const TnConfig *cfg, const char *count_log, long long now, TnOut *out, TnOut *err, TnResult *res) {
+  ServeProc srv;
+  char want_url[256];
+  char *av[16];
+  int ac = 0;
+  int stopped = 0;
+  memset(res, 0, sizeof *res);
+  memset(&srv, 0, sizeof srv);
+  srv.out_fd = -1;
+  (void)unlink(count_log);
+  av[ac++] = "build/langc";
+  av[ac++] = "serve";
+  av[ac++] = "--pay-to";
+  av[ac++] = (char *)cfg->in.pay_to;
+  av[ac++] = "--facilitator";
+  av[ac++] = (char *)cfg->in.facilitator;
+  av[ac++] = "--port";
+  av[ac++] = "0";
+  av[ac++] = "--network";
+  av[ac++] = TN_NETWORK;
+  av[ac++] = "--count-log";
+  av[ac++] = (char *)count_log;
+  av[ac++] = "--max-requests";
+  av[ac++] = "4";
+  av[ac] = NULL;
+  if (!start_serve(&srv, av, NULL)) {
+    tn_say(err, "FAIL: serve testnet: start langc serve");
+    tn_say(out, "serve testnet check 1 unpaid 402: not run");
+    tn_say(out, "serve testnet check 2 verify refusal: not run");
+    tn_say(out, "serve testnet check 3 paid call: not run");
+    tn_say(out, "serve testnet check 4 replay refusal: not run");
+    tn_say(out, "serve testnet count log: 0 of 1");
+    tn_say(out, "serve testnet: 0 of %d", TESTNET_CHECKS);
+    res->leak = out->leak || err->leak;
+    return 0;
+  }
+  snprintf(want_url, sizeof want_url, "http://%s:%s%s", srv.url.host, srv.url.port, TN_TOOL_TARGET);
+  if (!tn_run_c1(&srv, cfg, want_url, out, err, res)) stopped = 1;
+  if (stopped) {
+    tn_say(out, "serve testnet check 2 verify refusal: not run");
+  } else {
+    stopped = !tn_run_c2(&srv, cfg, now, out, err, res);
+  }
+  if (stopped) {
+    tn_say(out, "serve testnet check 3 paid call: not run");
+  } else {
+    stopped = !tn_run_c3(&srv, cfg, out, err, res);
+  }
+  if (stopped) {
+    tn_say(out, "serve testnet check 4 replay refusal: not run");
+  } else {
+    stopped = !tn_run_c4(&srv, cfg, out, err);
+  }
+  if (!stopped) {
+    tn_run_finish_ok(&srv, count_log, out, err, res);
+  } else {
+    tn_run_finish_stop(&srv, count_log, out, res);
+  }
+  res->leak = out->leak || err->leak;
+  return res->passed == TESTNET_CHECKS && res->clog_ok && !res->leak;
+}
+
+static const char TN_GOOD_SIG[] =
+    "0x1111111111111111111111111111111111111111111111111111111111111111"
+    "2222222222222222222222222222222222222222222222222222222222222222"
+    "1b";
+
+static int tn_make_b64_payment(char *hdr, size_t hdr_cap, const char *scheme, const char *network, const char *asset,
+                               const char *acc_amt, const char *acc_pay_to, const char *auth_from, const char *auth_to,
+                               const char *auth_val, const char *valid_after, const char *valid_before,
+                               const char *nonce, const char *sig) {
+  char json[4096];
+  int n;
+  size_t hlen = 0;
+  n = snprintf(json, sizeof json,
+               "{\"x402Version\":2,\"accepted\":{\"scheme\":\"%s\",\"network\":\"%s\",\"amount\":\"%s\","
+               "\"asset\":\"%s\",\"payTo\":\"%s\",\"maxTimeoutSeconds\":60,"
+               "\"extra\":{\"name\":\"USDC\",\"version\":\"2\"}},"
+               "\"payload\":{\"signature\":\"%s\",\"authorization\":{\"from\":\"%s\",\"to\":\"%s\","
+               "\"value\":\"%s\",\"validAfter\":\"%s\",\"validBefore\":\"%s\",\"nonce\":\"%s\"}}}",
+               scheme, network, acc_amt, asset, acc_pay_to, sig, auth_from, auth_to, auth_val, valid_after,
+               valid_before, nonce);
+  if (n <= 0 || (size_t)n >= sizeof json) {
+    return 0;
+  }
+  return x402_header_encode(json, (size_t)n, hdr, hdr_cap, &hlen);
+}
+
+static int tn_make_402_reply(const X402Network *net, const char *pay_to, const X402Price *price, const char *url,
+                             HttpReply *rep) {
+  char body[4096];
+  char hdr[8192];
+  size_t blen = 0;
+  size_t hlen = 0;
+  memset(rep, 0, sizeof *rep);
+  rep->status = 402;
+  if (!x402_required_json(net, pay_to, price, url, NULL, body, sizeof body, &blen) ||
+      !x402_header_encode(body, blen, hdr, sizeof hdr, &hlen) || !buf_add(&rep->body, body, blen) ||
+      !store_hdr(&rep->hdr_pay_req, &rep->has_pay_req, hdr, hlen) ||
+      !store_hdr(&rep->hdr_cache, &rep->has_cache, "no-store", 8)) {
+    http_reply_free(rep);
+    return 0;
+  }
+  return 1;
+}
+
+static int tn_make_receipt_reply(const char *receipt_json, HttpReply *rep) {
+  char hdr[4096];
+  size_t hlen = 0;
+  memset(rep, 0, sizeof *rep);
+  rep->status = 200;
+  if (!x402_header_encode(receipt_json, strlen(receipt_json), hdr, sizeof hdr, &hlen) ||
+      !store_hdr(&rep->hdr_pay_resp, &rep->has_pay_resp, hdr, hlen)) {
+    http_reply_free(rep);
+    return 0;
+  }
+  return 1;
+}
+
+static int tn_run_guards(long long now) {
+  static const char other_addr[] = "0x3333333333333333333333333333333333333333";
+  static const char fac_ok[] = "http://127.0.0.1:8080/facilitator";
+  static const char want_url[] = "http://127.0.0.1:8080/v1/tools/list-base";
+  static const char tx64[] = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  static const char tx65[] = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  static const char tx63[] = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  static const char log_good[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  static const char log_settle_fail[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tsettle_fail\t0\n";
+  static const char log_3rows[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n";
+  static const char log_over[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t50000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  static const char log_r4_settled_402[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tsettled\t0\n";
+  static const char log_r4_settled_200[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n";
+  static const char log_leak[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\t0x1111111111111111111111111111111111111111\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  const X402Network *net_sep = x402_network(TN_NETWORK);
+  const X402Network *net_main = x402_network("base");
+  const X402Price *p_list = x402_price("list-base");
+  char good_hdr[4096];
+  char bad_hdr[4096];
+  char nonce[67];
+  char vb_ok[32];
+  char va_fut[32];
+  char vb_short[32];
+  TnConfig cfg;
+  TnInputs in;
+  int passed = 0;
+  if (net_sep == NULL || net_main == NULL || p_list == NULL) {
+    return 0;
+  }
+  hex_keccak256_str("gavel-s18b-guard-nonce", nonce);
+  snprintf(vb_ok, sizeof vb_ok, "%lld", now + 600);
+  snprintf(va_fut, sizeof va_fut, "%lld", now + 10);
+  snprintf(vb_short, sizeof vb_short, "%lld", now + TN_VALID_MARGIN_S - 1);
+  if (!tn_make_b64_payment(good_hdr, sizeof good_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                           TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG)) {
+    return 0;
+  }
+  /* 1: baseline good inputs pass */
+  in.pay_to = TEST_PAY_TO;
+  in.facilitator = fac_ok;
+  in.payment = good_hdr;
+  passed += check_report("serve testnet guards", "baseline", tn_preflight(&in, now, &cfg) == 0);
+  /* 2..21: preflight guards P1 to P20 */
+  {
+    TnInputs t = in;
+    t.pay_to = NULL;
+    passed += check_report("serve testnet guards", "P1 pay_to absent", tn_preflight(&t, now, &cfg) == 1);
+  }
+  {
+    TnInputs t = in;
+    t.pay_to = "not-an-address";
+    passed += check_report("serve testnet guards", "P2 pay_to bad", tn_preflight(&t, now, &cfg) == 2);
+  }
+  {
+    TnInputs t = in;
+    t.facilitator = NULL;
+    passed += check_report("serve testnet guards", "P3 facilitator absent", tn_preflight(&t, now, &cfg) == 3);
+  }
+  {
+    TnInputs t = in;
+    t.facilitator = "https://127.0.0.1:8080/facilitator";
+    passed += check_report("serve testnet guards", "P4 facilitator scheme", tn_preflight(&t, now, &cfg) == 4);
+  }
+  {
+    TnInputs t = in;
+    t.facilitator = "http://localhost:8080/facilitator";
+    passed += check_report("serve testnet guards", "P5 facilitator host", tn_preflight(&t, now, &cfg) == 5);
+  }
+  {
+    TnInputs t = in;
+    t.payment = NULL;
+    passed += check_report("serve testnet guards", "P6 payment absent", tn_preflight(&t, now, &cfg) == 6);
+  }
+  {
+    TnInputs t = in;
+    char no_auth_hdr[512];
+    size_t hlen = 0;
+    int ok;
+    t.payment = "not-base64!";
+    ok = tn_preflight(&t, now, &cfg) == 7;
+    if (ok && x402_header_encode("{\"x402Version\":2,\"accepted\":{},\"payload\":{}}", 44, no_auth_hdr,
+                                 sizeof no_auth_hdr, &hlen)) {
+      t.payment = no_auth_hdr;
+      ok = tn_preflight(&t, now, &cfg) == 7;
+    } else {
+      ok = 0;
+    }
+    passed += check_report("serve testnet guards", "P7 payment decode", ok);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "upto", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P8 scheme", ok && tn_preflight(&t, now, &cfg) == 8);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", net_main->caip2, net_sep->asset, TN_PRICE,
+                                 TEST_PAY_TO, TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P9 network", ok && tn_preflight(&t, now, &cfg) == 9);
+  }
+  {
+    static const char sep_lower[] = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_main->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    ok = ok && tn_preflight(&t, now, &cfg) == 10 &&
+         tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, sep_lower, TN_PRICE, TEST_PAY_TO, TEST_PAYER,
+                             TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG) &&
+         tn_preflight(&t, now, &cfg) == 10;
+    passed += check_report("serve testnet guards", "P10 asset", ok);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, "50000", TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P11 accepted amount", ok && tn_preflight(&t, now, &cfg) == 11);
+  }
+  {
+    static const char mixed_to[] = "0xAbCdEf0123456789AbCdEf0123456789AbCdEf01";
+    static const char lower_to[] = "0xabcdef0123456789abcdef0123456789abcdef01";
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, other_addr,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    ok = ok && tn_preflight(&t, now, &cfg) == 12;
+    t.pay_to = mixed_to;
+    ok = ok &&
+         tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, lower_to,
+                             TEST_PAYER, lower_to, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG) &&
+         tn_preflight(&t, now, &cfg) == 12;
+    passed += check_report("serve testnet guards", "P12 accepted payTo", ok);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, other_addr, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P13 auth to", ok && tn_preflight(&t, now, &cfg) == 13);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 "0x1234", TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P14 auth from", ok && tn_preflight(&t, now, &cfg) == 14);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAY_TO, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P15 auth from eq payTo", ok && tn_preflight(&t, now, &cfg) == 15);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, "10001", "0", vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P16 auth value", ok && tn_preflight(&t, now, &cfg) == 16);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, va_fut, vb_ok, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P17 validAfter", ok && tn_preflight(&t, now, &cfg) == 17);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_short, nonce, TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P18 validBefore", ok && tn_preflight(&t, now, &cfg) == 18);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, "0x1234", TN_GOOD_SIG);
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P19 nonce", ok && tn_preflight(&t, now, &cfg) == 19);
+  }
+  {
+    TnInputs t = in;
+    int ok = tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net_sep->asset, TN_PRICE, TEST_PAY_TO,
+                                 TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_ok, nonce, "0x1234");
+    t.payment = bad_hdr;
+    passed += check_report("serve testnet guards", "P20 signature", ok && tn_preflight(&t, now, &cfg) == 20);
+  }
+  /* 22..27: 6 reply cases */
+  {
+    HttpReply rep_ok;
+    HttpReply rep_bad;
+    int ok;
+    memset(&rep_ok, 0, sizeof rep_ok);
+    memset(&rep_bad, 0, sizeof rep_bad);
+    ok = tn_make_402_reply(net_sep, TEST_PAY_TO, p_list, want_url, &rep_ok) &&
+         check_402_challenge_to(&rep_ok, net_sep, p_list, want_url, NULL, TEST_PAY_TO) &&
+         tn_make_402_reply(net_main, TEST_PAY_TO, p_list, want_url, &rep_bad) &&
+         !check_402_challenge_to(&rep_bad, net_sep, p_list, want_url, NULL, TEST_PAY_TO);
+    http_reply_free(&rep_ok);
+    http_reply_free(&rep_bad);
+    passed += check_report("serve testnet guards", "402 wrong network", ok);
+  }
+  {
+    static const X402Price p_over = {"list-base", "$0.05", "50000"};
+    HttpReply rep_bad;
+    int ok;
+    memset(&rep_bad, 0, sizeof rep_bad);
+    ok = tn_make_402_reply(net_sep, TEST_PAY_TO, &p_over, want_url, &rep_bad) &&
+         !check_402_challenge_to(&rep_bad, net_sep, p_list, want_url, NULL, TEST_PAY_TO);
+    http_reply_free(&rep_bad);
+    passed += check_report("serve testnet guards", "402 wrong amount", ok);
+  }
+  {
+    HttpReply rep_bad;
+    int ok;
+    memset(&rep_bad, 0, sizeof rep_bad);
+    ok = tn_make_402_reply(net_sep, other_addr, p_list, want_url, &rep_bad) &&
+         !check_402_challenge_to(&rep_bad, net_sep, p_list, want_url, NULL, TEST_PAY_TO);
+    http_reply_free(&rep_bad);
+    passed += check_report("serve testnet guards", "402 wrong payTo", ok);
+  }
+  {
+    char j_ok[512];
+    char j_bad[512];
+    HttpReply r_ok;
+    HttpReply r_bad;
+    int ok;
+    memset(&r_ok, 0, sizeof r_ok);
+    memset(&r_bad, 0, sizeof r_bad);
+    snprintf(j_ok, sizeof j_ok, "{\"success\":true,\"transaction\":\"%s\",\"network\":\"%s\",\"payer\":\"%s\"}", tx64,
+             TN_CAIP2, TEST_PAYER);
+    snprintf(j_bad, sizeof j_bad, "{\"success\":false,\"transaction\":\"%s\",\"network\":\"%s\",\"payer\":\"%s\"}",
+             tx64, TN_CAIP2, TEST_PAYER);
+    ok = tn_make_receipt_reply(j_ok, &r_ok) && tn_check_payment_response(&r_ok, net_sep) &&
+         tn_make_receipt_reply(j_bad, &r_bad) && !tn_check_payment_response(&r_bad, net_sep);
+    http_reply_free(&r_ok);
+    http_reply_free(&r_bad);
+    passed += check_report("serve testnet guards", "receipt success false", ok);
+  }
+  {
+    char j_bad[512];
+    HttpReply r_bad;
+    int ok;
+    memset(&r_bad, 0, sizeof r_bad);
+    snprintf(j_bad, sizeof j_bad, "{\"success\":true,\"transaction\":\"%s\",\"network\":\"%s\",\"payer\":\"%s\"}", tx64,
+             net_main->caip2, TEST_PAYER);
+    ok = tn_make_receipt_reply(j_bad, &r_bad) && !tn_check_payment_response(&r_bad, net_sep);
+    http_reply_free(&r_bad);
+    passed += check_report("serve testnet guards", "receipt wrong network", ok);
+  }
+  {
+    char j65[512];
+    char j63[512];
+    HttpReply r65;
+    HttpReply r63;
+    int ok;
+    memset(&r65, 0, sizeof r65);
+    memset(&r63, 0, sizeof r63);
+    snprintf(j65, sizeof j65, "{\"success\":true,\"transaction\":\"%s\",\"network\":\"%s\",\"payer\":\"%s\"}", tx65,
+             TN_CAIP2, TEST_PAYER);
+    snprintf(j63, sizeof j63, "{\"success\":true,\"transaction\":\"%s\",\"network\":\"%s\",\"payer\":\"%s\"}", tx63,
+             TN_CAIP2, TEST_PAYER);
+    ok = tn_make_receipt_reply(j65, &r65) && !tn_check_payment_response(&r65, net_sep) &&
+         tn_make_receipt_reply(j63, &r63) && !tn_check_payment_response(&r63, net_sep);
+    http_reply_free(&r65);
+    http_reply_free(&r63);
+    passed += check_report("serve testnet guards", "receipt tx length", ok);
+  }
+  /* 28..33: 6 count log cases */
+  {
+    int ra = TN_REFUSED_NONE;
+    passed += check_report("serve testnet guards", "log 3 rows",
+                           !tn_check_count_log_buf(log_3rows, sizeof log_3rows - 1, &ra));
+  }
+  {
+    int ra = TN_REFUSED_NONE;
+    passed += check_report("serve testnet guards", "log amount 50000",
+                           !tn_check_count_log_buf(log_over, sizeof log_over - 1, &ra));
+  }
+  {
+    int ra = TN_REFUSED_NONE;
+    int ok = !tn_check_count_log_buf(log_r4_settled_402, sizeof log_r4_settled_402 - 1, &ra) &&
+             !tn_check_count_log_buf(log_r4_settled_200, sizeof log_r4_settled_200 - 1, &ra);
+    passed += check_report("serve testnet guards", "log row 4 settled", ok);
+  }
+  {
+    int ra = TN_REFUSED_NONE;
+    passed += check_report("serve testnet guards", "log hex leak",
+                           !tn_check_count_log_buf(log_leak, sizeof log_leak - 1, &ra));
+  }
+  {
+    int ra = TN_REFUSED_NONE;
+    int ok = tn_check_count_log_buf(log_settle_fail, sizeof log_settle_fail - 1, &ra) && ra == TN_REFUSED_SETTLE;
+    passed += check_report("serve testnet guards", "log row 4 settle_fail", ok);
+  }
+  {
+    int ra = TN_REFUSED_NONE;
+    int ok = tn_check_count_log_buf(log_good, sizeof log_good - 1, &ra) && ra == TN_REFUSED_VERIFY;
+    passed += check_report("serve testnet guards", "log good", ok);
+  }
+  /* 34..35: 2 output cases */
+  {
+    Buf cap1 = {0};
+    Buf cap2 = {0};
+    TnOut o1;
+    TnOut o2;
+    int ok;
+    memset(&o1, 0, sizeof o1);
+    memset(&o2, 0, sizeof o2);
+    o1.cap = &cap1;
+    o2.cap = &cap2;
+    tn_say(&o1, "addr %s", TEST_PAY_TO);
+    tn_say(&o2, "hex 0123456789abcdef");
+    ok = o1.leak == 1 && cap1.data != NULL && strcmp(cap1.data, "FAIL: serve testnet: redaction\n") == 0 &&
+         o2.leak == 1 && cap2.data != NULL && strcmp(cap2.data, "FAIL: serve testnet: redaction\n") == 0;
+    free(cap1.data);
+    free(cap2.data);
+    passed += check_report("serve testnet guards", "tn_say redaction", ok);
+  }
+  {
+    int ok = tn_reason_safe("invalid_exact_evm_payload_signature") == 1 &&
+             tn_reason_safe("0123456789abcdef0123456789abcdef01234567") == 0;
+    passed += check_report("serve testnet guards", "tn_reason_safe", ok);
+  }
+  return passed;
+}
+
+static int tn_check_stop_log_file(const char *path) {
+  static const char want[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t502\tupstream_err\t0\n";
+  Buf b;
+  int ok = tn_read_file_buf(path, &b) && b.len == sizeof want - 1 && memcmp(b.data, want, b.len) == 0 &&
+           !tn_buf_has_leak(b.data, b.len);
+  free(b.data);
+  return ok;
+}
+
+static int tn_buf_clean(const Buf *b, const char *pay_hdr, const char *stub_tx, const char *fac_url) {
+  const char *s = (b != NULL && b->data != NULL) ? b->data : "";
+  if (strstr(s, "0x") != NULL || strstr(s, "0X") != NULL) {
+    return 0;
+  }
+  if (strstr(s, TEST_PAY_TO) != NULL || strstr(s, TEST_PAYER) != NULL) {
+    return 0;
+  }
+  if (pay_hdr != NULL && pay_hdr[0] != '\0' && strstr(s, pay_hdr) != NULL) {
+    return 0;
+  }
+  if (stub_tx != NULL && stub_tx[0] != '\0' && strstr(s, stub_tx) != NULL) {
+    return 0;
+  }
+  if (fac_url != NULL && fac_url[0] != '\0' && strstr(s, fac_url) != NULL) {
+    return 0;
+  }
+  return 1;
+}
+
+static int run_testnet(const char *count_log) {
+  TnInputs in;
+  TnConfig cfg;
+  TnOut out;
+  TnOut err;
+  TnResult res;
+  int guard;
+  long long now = (long long)time(NULL);
+  memset(&out, 0, sizeof out);
+  memset(&err, 0, sizeof err);
+  out.f = stdout;
+  err.f = stderr;
+  in.pay_to = getenv("GAVEL_PAY_TO");
+  in.facilitator = getenv("GAVEL_FACILITATOR_URL");
+  in.payment = getenv("GAVEL_X402_PAYMENT");
+  guard = tn_preflight(&in, now, &cfg);
+  if (guard != 0) {
+    tn_say(&err, "FAIL: serve testnet: %s", tn_guard_text(guard));
+    tn_say(&out, "serve testnet: 0 of %d", TESTNET_CHECKS);
+    return 1;
+  }
+  return tn_run(&cfg, count_log, now, &out, &err, &res) ? 0 : 1;
+}
+
+static int tn_check_stats(const X402Url *url, unsigned long want_v, unsigned long want_s, unsigned long want_n) {
+  StubStats st;
+  return stub_get_stats(url, &st) && st.verify_calls == want_v && st.settle_calls == want_s &&
+         st.settled_nonces == want_n;
+}
+
+static void tn_selftest_live(const char *count_log, long long now, const char *pay_hdr, char *stub_url,
+                             size_t stub_url_cap, TnOut *out1, TnOut *err1, TnResult *res1, int *self_n, int *stats_ok,
+                             int *clog_ok) {
+  static const char want_live[] =
+      "serve testnet check 1 unpaid 402: ok\n"
+      "serve testnet check 2 verify refusal: ok\n"
+      "serve testnet check 3 paid call: ok tx_format=ok amount=10000\n"
+      "serve testnet check 4 replay refusal: ok refused_at=verify\n"
+      "serve testnet count log: 1 of 1\n"
+      "serve testnet: 4 of 4\n";
+  ServeProc stub;
+  TnInputs in1;
+  TnConfig cfg1;
+  int stub_code = -1;
+  int stub_exit_ok;
+  int run_ok = 0;
+  int exact_ok = 0;
+  memset(&stub, 0, sizeof stub);
+  stub.out_fd = -1;
+  if (!start_x402stub(&stub)) return;
+  snprintf(stub_url, stub_url_cap, "http://%s:%s", stub.url.host, stub.url.port);
+  in1.pay_to = TEST_PAY_TO;
+  in1.facilitator = stub_url;
+  in1.payment = pay_hdr;
+  if (tn_preflight(&in1, now, &cfg1) == 0) {
+    run_ok = tn_run(&cfg1, count_log, now, out1, err1, res1);
+    exact_ok = run_ok && out1->cap->data != NULL && strcmp(out1->cap->data, want_live) == 0 && err1->cap->len == 0 &&
+               !res1->leak;
+    *self_n = exact_ok ? TESTNET_CHECKS : (res1->passed < TESTNET_CHECKS ? res1->passed : TESTNET_CHECKS - 1);
+    *clog_ok = res1->clog_ok;
+  }
+  *stats_ok = tn_check_stats(&stub.url, 3, 1, 1);
+  kill(stub.pid, SIGTERM);
+  stub_exit_ok = wait_proc_exit(&stub, IO_TIMEOUT_MS, &stub_code) && stub_code == 0;
+  kill_proc(&stub);
+  *stats_ok = *stats_ok && stub_exit_ok;
+}
+
+static int tn_selftest_stop(const char *count_log, long long now, const char *pay_hdr, char *dead_url,
+                            size_t dead_url_cap, TnOut *out2, TnOut *err2, TnResult *res2) {
+  X402Url dead;
+  size_t slen = strlen(count_log) + 6;
+  char *stop_log = malloc(slen);
+  TnInputs in2;
+  TnConfig cfg2;
+  int stop_ok = 0;
+  if (stop_log == NULL || !alloc_dead_port(&dead)) {
+    free(stop_log);
+    return 0;
+  }
+  snprintf(stop_log, slen, "%s.stop", count_log);
+  snprintf(dead_url, dead_url_cap, "http://%s:%s", dead.host, dead.port);
+  in2.pay_to = TEST_PAY_TO;
+  in2.facilitator = dead_url;
+  in2.payment = pay_hdr;
+  if (tn_preflight(&in2, now, &cfg2) == 0) {
+    int run2 = tn_run(&cfg2, stop_log, now, out2, err2, res2);
+    stop_ok = !run2 && res2->passed == 1 && !res2->clog_ok && !res2->leak && out2->cap->data != NULL &&
+              strstr(out2->cap->data, "serve testnet check 1 unpaid 402: ok\n") != NULL &&
+              strstr(out2->cap->data, "serve testnet check 2 verify refusal: FAIL\n") != NULL &&
+              strstr(out2->cap->data, "serve testnet check 3 paid call: not run\n") != NULL &&
+              strstr(out2->cap->data, "serve testnet check 4 replay refusal: not run\n") != NULL &&
+              strstr(out2->cap->data, "serve testnet: count log states: challenge,upstream_err\n") != NULL &&
+              tn_check_stop_log_file(stop_log);
+  }
+  (void)unlink(stop_log);
+  free(stop_log);
+  return stop_ok;
+}
+
+static int run_testnet_selftest(const char *count_log) {
+  const X402Network *net = x402_network(TN_NETWORK);
+  const X402Price *price = x402_price("list-base");
+  char stub_url[128];
+  char dead_url[128];
+  char pay_hdr[4096];
+  char st_nonce[67];
+  char stub_tx[67];
+  char vb_str[32];
+  long long now = (long long)time(NULL);
+  Buf cap_out1 = {0};
+  Buf cap_err1 = {0};
+  Buf cap_out2 = {0};
+  Buf cap_err2 = {0};
+  TnOut out1;
+  TnOut err1;
+  TnOut out2;
+  TnOut err2;
+  TnResult res1;
+  TnResult res2;
+  int self_n = 0;
+  int stats_ok = 0;
+  int clog_ok = 0;
+  int stop_ok = 0;
+  int guards = 0;
+  int redact_ok = 0;
+  int built = 0;
+  memset(&out1, 0, sizeof out1);
+  memset(&err1, 0, sizeof err1);
+  memset(&out2, 0, sizeof out2);
+  memset(&err2, 0, sizeof err2);
+  memset(&res1, 0, sizeof res1);
+  memset(&res2, 0, sizeof res2);
+  out1.cap = &cap_out1;
+  err1.cap = &cap_err1;
+  out2.cap = &cap_out2;
+  err2.cap = &cap_err2;
+  stub_url[0] = '\0';
+  dead_url[0] = '\0';
+  pay_hdr[0] = '\0';
+  stub_tx[0] = '\0';
+  hex_keccak256_str("gavel-s18b-selftest-nonce-1", st_nonce);
+  hex_keccak256_str(st_nonce, stub_tx);
+  snprintf(vb_str, sizeof vb_str, "%lld", now + 600);
+  built = net != NULL && price != NULL &&
+          build_payment_header_for(net, TEST_PAY_TO, TN_PRICE, TN_GOOD_SIG, TEST_PAYER, vb_str, st_nonce, TN_PRICE,
+                                   pay_hdr, sizeof pay_hdr);
+  if (built) {
+    tn_selftest_live(count_log, now, pay_hdr, stub_url, sizeof stub_url, &out1, &err1, &res1, &self_n, &stats_ok,
+                     &clog_ok);
+    stop_ok = tn_selftest_stop(count_log, now, pay_hdr, dead_url, sizeof dead_url, &out2, &err2, &res2);
+  }
+  guards = tn_run_guards(now);
+  redact_ok = !res1.leak && !res2.leak && tn_buf_clean(&cap_out1, pay_hdr, stub_tx, stub_url) &&
+              tn_buf_clean(&cap_err1, pay_hdr, stub_tx, stub_url) &&
+              tn_buf_clean(&cap_out2, pay_hdr, stub_tx, dead_url) &&
+              tn_buf_clean(&cap_err2, pay_hdr, stub_tx, dead_url);
+  free(cap_out1.data);
+  free(cap_err1.data);
+  free(cap_out2.data);
+  free(cap_err2.data);
+  printf("serve testnet selftest: %d of %d\n", self_n, TESTNET_CHECKS);
+  printf("serve testnet stub stats: %d of 1\n", stats_ok ? 1 : 0);
+  printf("serve testnet count log: %d of 1\n", clog_ok ? 1 : 0);
+  printf("serve testnet stop rule: %d of 1\n", stop_ok ? 1 : 0);
+  printf("serve testnet guards: %d of %d\n", guards, TN_GUARD_CHECKS);
+  printf("serve testnet redaction: %d of 1\n", redact_ok ? 1 : 0);
+  return (self_n == TESTNET_CHECKS && stats_ok && clog_ok && stop_ok && guards == TN_GUARD_CHECKS && redact_ok) ? 0 : 1;
+}
+
+
+/* ---- S18b testnet negatives ---- */
+
+static int tn_neg_mainnet(const X402Network *net) {
+  const X402Network *net_main = x402_network("base");
+  char good_hdr[4096];
+  char bad_hdr[4096];
+  char nonce[67];
+  char vb_str[32];
+  long long now = (long long)time(NULL);
+  TnInputs in;
+  TnConfig cfg;
+  hex_keccak256_str("gavel-s18b-neg-mainnet", nonce);
+  snprintf(vb_str, sizeof vb_str, "%lld", now + 600);
+  in.pay_to = TEST_PAY_TO;
+  in.facilitator = "http://127.0.0.1:8080/facilitator";
+  in.payment = good_hdr;
+  if (net == NULL || net_main == NULL ||
+      !tn_make_b64_payment(good_hdr, sizeof good_hdr, "exact", TN_CAIP2, net->asset, TN_PRICE, TEST_PAY_TO, TEST_PAYER,
+                           TEST_PAY_TO, TN_PRICE, "0", vb_str, nonce, TN_GOOD_SIG) ||
+      tn_preflight(&in, now, &cfg) != 0) {
+    fprintf(stderr, "FAIL: serve negative testnet-mainnet: baseline unexpectedly failed\n");
+    return 2;
+  }
+  if (!tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", net_main->caip2, net->asset, TN_PRICE, TEST_PAY_TO,
+                           TEST_PAYER, TEST_PAY_TO, TN_PRICE, "0", vb_str, nonce, TN_GOOD_SIG)) {
+    fprintf(stderr, "FAIL: serve negative testnet-mainnet: setup failed\n");
+    return 2;
+  }
+  in.payment = bad_hdr;
+  if (tn_preflight(&in, now, &cfg) == 9) {
+    fprintf(stderr, "FAIL: serve negative testnet-mainnet: mainnet network detected\n");
+    return 1;
+  }
+  fprintf(stderr, "FAIL: serve negative testnet-mainnet: defect was not caught\n");
+  return 0;
+}
+
+static int tn_neg_overcap(const X402Network *net) {
+  char good_hdr[4096];
+  char bad_hdr[4096];
+  char nonce[67];
+  char vb_str[32];
+  long long now = (long long)time(NULL);
+  TnInputs in;
+  TnConfig cfg;
+  hex_keccak256_str("gavel-s18b-neg-overcap", nonce);
+  snprintf(vb_str, sizeof vb_str, "%lld", now + 600);
+  in.pay_to = TEST_PAY_TO;
+  in.facilitator = "http://127.0.0.1:8080/facilitator";
+  in.payment = good_hdr;
+  if (net == NULL ||
+      !tn_make_b64_payment(good_hdr, sizeof good_hdr, "exact", TN_CAIP2, net->asset, TN_PRICE, TEST_PAY_TO, TEST_PAYER,
+                           TEST_PAY_TO, TN_PRICE, "0", vb_str, nonce, TN_GOOD_SIG) ||
+      tn_preflight(&in, now, &cfg) != 0) {
+    fprintf(stderr, "FAIL: serve negative testnet-overcap: baseline unexpectedly failed\n");
+    return 2;
+  }
+  if (!tn_make_b64_payment(bad_hdr, sizeof bad_hdr, "exact", TN_CAIP2, net->asset, TN_PRICE, TEST_PAY_TO, TEST_PAYER,
+                           TEST_PAY_TO, "10001", "0", vb_str, nonce, TN_GOOD_SIG)) {
+    fprintf(stderr, "FAIL: serve negative testnet-overcap: setup failed\n");
+    return 2;
+  }
+  in.payment = bad_hdr;
+  if (tn_preflight(&in, now, &cfg) == 16) {
+    fprintf(stderr, "FAIL: serve negative testnet-overcap: spend over the cap detected\n");
+    return 1;
+  }
+  fprintf(stderr, "FAIL: serve negative testnet-overcap: defect was not caught\n");
+  return 0;
+}
+
+static int tn_neg_replay(void) {
+  static const char good_log[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  static const char bad_log_402[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tsettled\t0\n";
+  static const char bad_log_200[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n";
+  int ra = TN_REFUSED_NONE;
+  if (!tn_check_count_log_buf(good_log, sizeof good_log - 1, &ra)) {
+    fprintf(stderr, "FAIL: serve negative testnet-replay: baseline unexpectedly failed\n");
+    return 2;
+  }
+  if (!tn_check_count_log_buf(bad_log_402, sizeof bad_log_402 - 1, &ra) &&
+      !tn_check_count_log_buf(bad_log_200, sizeof bad_log_200 - 1, &ra)) {
+    fprintf(stderr, "FAIL: serve negative testnet-replay: replay accepted instead of 402\n");
+    return 1;
+  }
+  fprintf(stderr, "FAIL: serve negative testnet-replay: defect was not caught\n");
+  return 0;
+}
+
+static int tn_neg_leak(void) {
+  static const char good_log[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\tlist-base\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  static const char bad_log[] =
+      "1\tPOST\t/v1/tools/list-base\tlist-base\t402\tchallenge\t0\n"
+      "2\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n"
+      "3\tPOST\t/v1/tools/list-base\t0x1111111111111111111111111111111111111111\t200\tsettled\t10000\n"
+      "4\tPOST\t/v1/tools/list-base\tlist-base\t402\tverify_fail\t0\n";
+  int ra = TN_REFUSED_NONE;
+  if (!tn_check_count_log_buf(good_log, sizeof good_log - 1, &ra)) {
+    fprintf(stderr, "FAIL: serve negative testnet-leak: baseline unexpectedly failed\n");
+    return 2;
+  }
+  if (!tn_check_count_log_buf(bad_log, sizeof bad_log - 1, &ra)) {
+    fprintf(stderr, "FAIL: serve negative testnet-leak: address in the count log detected\n");
+    return 1;
+  }
+  fprintf(stderr, "FAIL: serve negative testnet-leak: defect was not caught\n");
+  return 0;
+}
+
+static int run_testnet_negative(const char *kind) {
+  const X402Network *net = x402_network(TN_NETWORK);
+  if (strcmp(kind, "testnet-mainnet") == 0) return tn_neg_mainnet(net);
+  if (strcmp(kind, "testnet-overcap") == 0) return tn_neg_overcap(net);
+  if (strcmp(kind, "testnet-replay") == 0) return tn_neg_replay();
+  if (strcmp(kind, "testnet-leak") == 0) return tn_neg_leak();
+  fprintf(stderr, "FAIL: serve: unknown negative kind: %s\n", kind);
+  return 2;
+}
+
 int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   if (argc == 2 && strcmp(argv[1], "--unit") == 0) return run_unit();
@@ -2731,6 +4314,17 @@ int main(int argc, char **argv) {
   if (argc == 2 && strcmp(argv[1], "--x402") == 0) return run_x402();
   if (argc == 2 && strcmp(argv[1], "--count-log") == 0) return run_count_log();
   if (argc == 2 && strcmp(argv[1], "--negatives") == 0) return run_negatives();
-  fprintf(stderr, "FAIL: serve: usage: servetool --unit|--startup|--stub|--routes|--http|--x402|--count-log|--negatives\n");
+  if (argc == 4 && strcmp(argv[1], "--testnet") == 0 && strcmp(argv[2], "--count-log") == 0) {
+    return run_testnet(argv[3]);
+  }
+  if (argc == 4 && strcmp(argv[1], "--testnet-selftest") == 0 && strcmp(argv[2], "--count-log") == 0) {
+    return run_testnet_selftest(argv[3]);
+  }
+  if (argc == 3 && strcmp(argv[1], "--testnet-negative") == 0) {
+    return run_testnet_negative(argv[2]);
+  }
+  fprintf(stderr,
+          "FAIL: serve: usage: servetool --unit|--startup|--stub|--routes|--http|--x402|--count-log|--negatives|"
+          "--testnet --count-log PATH|--testnet-selftest --count-log PATH|--testnet-negative KIND\n");
   return 2;
 }

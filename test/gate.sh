@@ -1556,6 +1556,49 @@ serve_run --x402 "serve x402: 7 passed" x402
 serve_run --count-log "serve count log: 1 of 1" count-log
 serve_run --negatives "serve negatives: 8 of 8" negatives
 
+# S18b u4: the public test-network row, offline only (Q-S18b-1..8 (a)).
+# build/servetool --testnet-selftest runs the testnet checks with the loopback
+# facilitator build/x402stub (6 kept lines). No output of this block may
+# contain a raw 0x value. The project does no live run: with no input the
+# live mode must give exit 1 and write no count log. Each of the 4 negative
+# kinds must give exit 1 (K = 8 kept lines).
+status=0
+build/servetool --testnet-selftest --count-log "$tmp/testnet-count.tsv" >"$tmp/testnet-self.out" 2>&1 || status=$?
+cat "$tmp/testnet-self.out"
+[ "$status" -eq 0 ] || { echo "FAIL serve testnet selftest: exit $status"; fail=$((fail + 1)); }
+for row in "serve testnet selftest: 4 of 4" "serve testnet stub stats: 1 of 1" "serve testnet count log: 1 of 1" \
+  "serve testnet stop rule: 1 of 1" "serve testnet guards: 35 of 35" "serve testnet redaction: 1 of 1"; do
+  rg -q -x -F -- "$row" "$tmp/testnet-self.out" || { echo "FAIL serve testnet row: no line '$row'"; fail=$((fail + 1)); }
+done
+if rg -q -F -- "0x" "$tmp/testnet-self.out"; then
+  echo "FAIL serve testnet redaction: 0x in the output"
+  fail=$((fail + 1))
+fi
+status=0
+(unset GAVEL_PAY_TO GAVEL_FACILITATOR_URL GAVEL_X402_PAYMENT
+  build/servetool --testnet --count-log "$tmp/testnet-live.tsv") >"$tmp/testnet-absent.out" 2>&1 || status=$?
+if [ "$status" -eq 1 ] && rg -q -x -F -- "FAIL: serve testnet: GAVEL_PAY_TO is necessary" "$tmp/testnet-absent.out" \
+  && rg -q -x -F -- "serve testnet: 0 of 4" "$tmp/testnet-absent.out" && [ ! -e "$tmp/testnet-live.tsv" ] \
+  && ! rg -q -F -- "0x" "$tmp/testnet-absent.out"; then
+  echo "serve testnet absent input: 1 of 1"
+else
+  echo "FAIL serve testnet absent input: exit $status"
+  fail=$((fail + 1))
+fi
+testnet_neg=0
+for kind in testnet-mainnet testnet-overcap testnet-replay testnet-leak; do
+  status=0
+  build/servetool --testnet-negative "$kind" >"$tmp/testnet-neg.out" 2>&1 || status=$?
+  if [ "$status" -eq 1 ] && rg -q -F -- "FAIL: serve negative $kind: " "$tmp/testnet-neg.out" \
+    && ! rg -q -F -- "0x" "$tmp/testnet-neg.out"; then
+    testnet_neg=$((testnet_neg + 1))
+  else
+    echo "FAIL serve negative $kind: exit $status"
+    fail=$((fail + 1))
+  fi
+done
+echo "serve testnet negatives: $testnet_neg of 4"
+
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval
