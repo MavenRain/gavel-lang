@@ -1,0 +1,96 @@
+-- G5: the demo in guest mode (docs/PLAN.md section 8.5). The committee has
+-- n = 4, t = 3, f = 1 and ta = 3, the rule is secondPrice with the reserve
+-- 1, and the bids are 2 (hA) and 3 (hB). The rows: an admitted bid, a late
+-- bid, a bad proof, a double-bid slash, an authorized release with its
+-- outcome, an amendment to firstPrice, and a log replay.
+def s1 : Size := szS sz0
+
+def s2 : Size := szS (szS sz0)
+
+def s3 : Size := szS (szS (szS sz0))
+
+def p0 : Party := party fxKey1
+
+def p1 : Party := party fxKey2
+
+def p2 : Party := party fxKey3
+
+def p3 : Party := party fxKey4
+
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+
+def board : Committee := committee members s3 s1 refl refl
+
+def setup : Params :=
+  params secondPrice (amSucc amZero) board s3 (slot sz0) (height s1) (height s2) refl refl
+
+def auc : AucID := aucId s1
+
+def rootA : Root := root (hash eligPub0)
+
+def rootB : Root := root (hsOf s2)
+
+def hA : Handle := handle (hash eligPub1)
+
+def hB : Handle := handle (hsOf s2)
+
+def cmA : Commitment := commitment (hash eligPub2)
+
+def cmB : Commitment := commitment (hash elig2Pub2)
+
+def proofA : EligibilityProof := elgProof eligPrfA eligPrfB eligPrfC
+
+def proofB : EligibilityProof := elgProof elig2PrfA elig2PrfB elig2PrfC
+
+def bidA : SealedBid := sealedBid hA cmA proofA (seal Amount (amSucc (amSucc amZero)))
+
+def bidB : SealedBid := sealedBid hB cmB proofB (seal Amount (amSucc (amSucc (amSucc amZero))))
+
+-- D1 to D3: three members certify the stamp of cmA at height 1.
+def certA : Certificate :=
+  ctCons p0 fxStAK1R fxStAK1S (ctCons p1 fxStAK2R fxStAK2S (ctCons p2 fxStAK3R fxStAK3S ctNil))
+
+def admitValid : Verdict := admit setup hlNil rootA bidA (height s1) certA
+
+def admitLate : Verdict :=
+  admit setup hlNil rootA bidA (height s2) (ctCons p0 fxStLK1R fxStLK1S (ctCons p1 fxStLK2R fxStLK2S (ctCons p2 fxStLK3R fxStLK3S ctNil)))
+
+def admitBadProof : Verdict := admit setup hlNil rootB bidA (height s1) certA
+
+-- D4: two bids of the handle hA with different commitments.
+def slashValid : Verdict := slash rootA hA cmA proofA cmB proofB
+
+-- D6: three members certify the release at height 2 (P2, the refl field).
+def openA : Opening :=
+  opening auc setup (ctCons p1 fxOpAK2R fxOpAK2S (ctCons p2 fxOpAK3R fxOpAK3S (ctCons p3 fxOpAK4R fxOpAK4S ctNil))) refl
+
+def openedOf : Outcome := outcomeOf setup (release openA (sbCons bidA (sbCons bidB sbNil)))
+
+-- D7: four yes ballots and four signers change the rule to firstPrice.
+def setupFirst : Params :=
+  params firstPrice (amSucc amZero) board s3 (slot sz0) (height s1) (height s2) refl refl
+
+def topicA : Hash := amendMsg (amendment sz0 setupFirst blNil)
+
+def yesA : Party -> Ballot := fun (p : Party) => ballot p topicA (inr unit)
+
+def ballotsA : Ballots :=
+  blCons (yesA p0) (blCons (yesA p1) (blCons (yesA p2) (blCons (yesA p3) blNil)))
+
+def certAm : Certificate :=
+  ctCons p0 fxAmAK1R fxAmAK1S (ctCons p1 fxAmAK2R fxAmAK2S (ctCons p2 fxAmAK3R fxAmAK3S (ctCons p3 fxAmAK4R fxAmAK4S ctNil)))
+
+def amRule : Amendment := amendment sz0 setupFirst ballotsA
+
+def amendValid : Verdict := amendCheck setup amRule certAm
+
+-- The log: the amendment, a slash of hA, then a claim of the slashed hA.
+def entryRule : Entry setup setupFirst := enAmend setup setupFirst sz0 ballotsA certAm refl
+
+def logDemo : Log setup setupFirst :=
+  lgCons setup setupFirst setupFirst entryRule (lgCons setupFirst setupFirst setupFirst (enSlash setupFirst rootA hA cmA proofA cmB proofB) (lgCons setupFirst setupFirst setupFirst (enAdmit setupFirst rootA bidA (height s1) certA) (lgNil setupFirst)))
+
+def replayDemo : Verdicts := replay setup setupFirst logDemo
+
+def p3Demo : Path Verdicts (replay setupFirst setupFirst (lgCons setupFirst setupFirst setupFirst (enSlash setupFirst rootA hA cmA proofA cmA proofA) (lgNil setupFirst))) (vdCons (invalid notAccepted) vdNil) :=
+  p3Replay setupFirst rootA hA cmA proofA proofA

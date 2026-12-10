@@ -6,6 +6,7 @@ Build with `make build` and test with `make check`. Run `build/langc mcp` for th
 
 ## Tools and HTTP API
 
+- [Agent skill](skills/gavel-lang/SKILL.md): routing table, guest vs kit mode, refusal quick reference, and 5 verified examples G1 to G5
 - [MCP server](docs/MCP.md): langc mcp stdio JSON-RPC 2.0 protocol (2025-11-25) and 5 tools
 - [HTTP server and x402](docs/SERVE.md): langc serve HTTP/1.1 subset, 7 routes, x402 v2 flow ($0.01 USDC), and local count log
 - [JSON check output](docs/CHECK-JSON.md): langc check --json RFC 8785 diagnostic schema and fix hints
@@ -27,3 +28,5 @@ Build with `make build` and test with `make check`. Run `build/langc mcp` for th
 - [Domain design](design/DESIGN.md): sealed-bid auction core types, roles, and operations
 - [Plan and rulings](docs/PLAN.md): slice status, 31 base names, 31 law rows, rulings, and open items
 - [Funding manifest](funding.json): funding.json v1.1.1 manifest for gavel-lang (MIT OR Apache-2.0)
+- [Repository README](README.md): overview, agent ROI, when to use gavel-lang, tools, and MIT OR Apache-2.0 license
+- [Agent notes](AGENTS.md): coding-agent rules, offline build/test commands, and CLI/MCP/HTTP/gaveld quick reference

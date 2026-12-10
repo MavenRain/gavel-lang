@@ -1236,13 +1236,13 @@ static const char *const LLMS_SECTIONS[] = {
 
 /* The documents that llms.txt must link. */
 static const char *const LLMS_CORE[] = {
-    "docs/MCP.md", "docs/SERVE.md", "openapi.yaml", "server.json", "funding.json",
-    "domain/domain.lang", "docs/PLAN.md",
+    "skills/gavel-lang/SKILL.md", "docs/MCP.md", "docs/SERVE.md", "openapi.yaml", "server.json",
+    "funding.json", "domain/domain.lang", "docs/PLAN.md", "README.md", "AGENTS.md",
 };
 
-/* The S0/S20 drafts that llms.txt must not link. */
+/* The S22 drafts that llms.txt must not link. */
 static const char *const LLMS_DRAFTS[] = {
-    "AGENTS.md", "README.md", "SPEC.md", "docs/STATUS.md", "docs/VALIDATION.md",
+    "SPEC.md", "docs/STATUS.md", "docs/VALIDATION.md",
 };
 
 /* Copies n bytes and adds a NUL. Returns 0 when the text is empty or too long. */
@@ -1930,6 +1930,10 @@ static int unit_llms(void)
     return llms_ok(GOOD, &doc) && strcmp(doc.title, "t") == 0 && doc.section_count == 2 && doc.link_count == 3
         && strcmp(doc.sections[1], "B") == 0 && doc.section_links[0] == 2 && strcmp(doc.links[0], "a/b.md") == 0
         && strcmp(doc.links[2], "d.md") == 0
+        && !IN("AGENTS.md", LLMS_DRAFTS) && !IN("README.md", LLMS_DRAFTS) && IN("SPEC.md", LLMS_DRAFTS)
+        && IN("docs/STATUS.md", LLMS_DRAFTS) && IN("docs/VALIDATION.md", LLMS_DRAFTS)
+        && IN("skills/gavel-lang/SKILL.md", LLMS_CORE) && IN("README.md", LLMS_CORE)
+        && IN("AGENTS.md", LLMS_CORE)
         && link_relative("docs/MCP.md") && !link_relative("./SPEC.md") && !link_relative("docs//STATUS.md")
         && !link_relative("docs/./VALIDATION.md") && !link_relative("docs/") && !link_relative("../a")
         && !link_relative("/a")

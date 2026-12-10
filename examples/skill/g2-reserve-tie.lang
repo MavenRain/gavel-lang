@@ -1,0 +1,32 @@
+-- G2: a reserve and a tie in guest mode. A tie goes to the lowest index
+-- (law A4). A bid below the reserve is not eligible. Under the second price
+-- the price is never below the reserve (law A2).
+def two : Amount := amSucc (amSucc amZero)
+
+def three : Amount := amSucc (amSucc (amSucc amZero))
+
+def four : Amount := amSucc (amSucc (amSucc (amSucc amZero)))
+
+def five : Amount := amSucc (amSucc (amSucc (amSucc (amSucc amZero))))
+
+def bids : Bids := bdCons three (bdCons five (bdCons two bdNil))
+
+def tied : Bids := bdCons five (bdCons five (bdCons two bdNil))
+
+def low : Bids := bdCons three (bdCons two bdNil)
+
+def tieOf : Outcome := outcome secondPrice amZero tied
+
+def noneOf : Outcome := outcome firstPrice five low
+
+def floorOf : Outcome := outcome secondPrice five bids
+
+def oneEligOf : Outcome := outcome secondPrice four bids
+
+def tieSecond : Path Outcome tieOf (sale sz0 five) := refl
+
+def belowReserve : Path Outcome noneOf noSale := refl
+
+def reserveFloor : Path Outcome floorOf (sale (szS sz0) five) := refl
+
+def oneEligible : Path Outcome oneEligOf (sale (szS sz0) four) := refl

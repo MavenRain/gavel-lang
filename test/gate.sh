@@ -1635,6 +1635,56 @@ for kind in bad-server bad-openapi-price bad-llms-link bad-funding-channel bad-o
 done
 echo "meta negatives: $meta_neg of 5"
 
+# The skill rows (S20 u4, Q-S20-1 (a)): skills/gavel-lang/SKILL.md quotes
+# the 5 guest examples in examples/skill/. Each example must give `ok` under
+# build/langc check and exit 0 with empty output under build/langc fmt
+# --check. build/skilltool verifies the 5 quotes and the 24 output rows
+# (R = 24, D-S20-s4-1). Each of the 3 negative fixtures in test/skill/
+# (N = 1) must give exit 1, empty stderr and its one exact FAIL line (K = 4
+# kept lines).
+skill_ok=0
+printf '%s\n' "ok" >"$tmp/skill-check.want"
+for f in examples/skill/g1-second-price.lang examples/skill/g2-reserve-tie.lang \
+  examples/skill/g3-slash.lang examples/skill/g4-amend.lang examples/skill/g5-demo.lang; do
+  status=0
+  build/langc check "$f" >"$tmp/skill-check.out" 2>"$tmp/skill-check.err" || status=$?
+  build/langc fmt --check "$f" >"$tmp/skill-fmt.out" 2>&1 || status=$((status + 10))
+  if [ "$status" -eq 0 ] && [ ! -s "$tmp/skill-check.err" ] && [ ! -s "$tmp/skill-fmt.out" ] && cmp -s "$tmp/skill-check.out" "$tmp/skill-check.want"; then
+    skill_ok=$((skill_ok + 1))
+  else
+    echo "FAIL skill check $f: exit $status"
+    fail=$((fail + 1))
+  fi
+done
+echo "skill checks: $skill_ok of 5"
+status=0
+build/skilltool >"$tmp/skill.out" 2>"$tmp/skill.err" || status=$?
+cat "$tmp/skill.out" "$tmp/skill.err"
+printf '%s\n' "skill quotes: 5 of 5" "skill outputs: 24 of 24" >"$tmp/skill.want"
+if [ "$status" -ne 0 ] || [ -s "$tmp/skill.err" ] || ! cmp -s "$tmp/skill.out" "$tmp/skill.want"; then
+  echo "FAIL skill tool: exit $status"
+  fail=$((fail + 1))
+fi
+skill_neg=0
+for kind in changed-quote no-text bad-exit; do
+  case "$kind" in
+    changed-quote) want='FAIL: skill: G1: the program block is not examples/skill/g1-second-price.lang' ;;
+    no-text) want='FAIL: skill: G1: the row at line 30 has no command, text block or exit sentence' ;;
+    bad-exit) want="FAIL: skill: G1: \`build/langc check examples/skill/g1-second-price.lang\` exits 0, the sentence gives '1.'" ;;
+  esac
+  printf '%s\n' "$want" >"$tmp/skill-neg.want"
+  status=0
+  build/skilltool "test/skill/$kind.md" 1 >"$tmp/skill-neg.out" 2>"$tmp/skill-neg.err" || status=$?
+  rg -N -e '^FAIL' -- "$tmp/skill-neg.out" >"$tmp/skill-neg.fail" || true
+  if [ "$status" -eq 1 ] && [ ! -s "$tmp/skill-neg.err" ] && cmp -s "$tmp/skill-neg.fail" "$tmp/skill-neg.want"; then
+    skill_neg=$((skill_neg + 1))
+  else
+    echo "FAIL skill negative $kind: exit $status"
+    fail=$((fail + 1))
+  fi
+done
+echo "skill negatives: $skill_neg of 3"
+
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

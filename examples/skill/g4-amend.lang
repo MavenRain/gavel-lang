@@ -1,0 +1,55 @@
+-- G4: an amendment of the auction rule in guest mode. The committee has
+-- n = 4, t = 3, f = 1 and the amend threshold ta = 3. The refl fields of
+-- committee and params check G1, G2, G3 and the deadline order. Four yes
+-- ballots and four signers change the rule from secondPrice to firstPrice.
+-- The log row is valid only with its refl proof, and paramsAt gives the
+-- rule at each height (G5).
+def s1 : Size := szS sz0
+
+def s2 : Size := szS (szS sz0)
+
+def s3 : Size := szS (szS (szS sz0))
+
+def p0 : Party := party fxKey1
+
+def p1 : Party := party fxKey2
+
+def p2 : Party := party fxKey3
+
+def p3 : Party := party fxKey4
+
+def members : Members := mbCons p0 (mbCons p1 (mbCons p2 (mbCons p3 mbNil)))
+
+def board : Committee := committee members s3 s1 refl refl
+
+def setup : Params :=
+  params secondPrice (amSucc amZero) board s3 (slot sz0) (height s1) (height s2) refl refl
+
+def setupFirst : Params :=
+  params firstPrice (amSucc amZero) board s3 (slot sz0) (height s1) (height s2) refl refl
+
+def topicA : Hash := amendMsg (amendment sz0 setupFirst blNil)
+
+def yesA : Party -> Ballot := fun (p : Party) => ballot p topicA (inr unit)
+
+def ballotsA : Ballots :=
+  blCons (yesA p0) (blCons (yesA p1) (blCons (yesA p2) (blCons (yesA p3) blNil)))
+
+def certAm : Certificate :=
+  ctCons p0 fxAmAK1R fxAmAK1S (ctCons p1 fxAmAK2R fxAmAK2S (ctCons p2 fxAmAK3R fxAmAK3S (ctCons p3 fxAmAK4R fxAmAK4S ctNil)))
+
+def amRule : Amendment := amendment sz0 setupFirst ballotsA
+
+def amendValid : Verdict := amendCheck setup amRule certAm
+
+def amendNoBallots : Verdict := amendCheck setup (amendment sz0 setupFirst blNil) certAm
+
+def entryRule : Entry setup setupFirst := enAmend setup setupFirst sz0 ballotsA certAm refl
+
+def logRule : Log setup setupFirst :=
+  lgCons setup setupFirst setupFirst entryRule (lgNil setupFirst)
+
+def ruleAt0 : Path Rule (prRule (paramsAt setup setupFirst logRule (height sz0))) secondPrice :=
+  refl
+
+def ruleAt1 : Path Rule (prRule (paramsAt setup setupFirst logRule (height s1))) firstPrice := refl

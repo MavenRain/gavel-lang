@@ -1,68 +1,136 @@
 # gavel-lang
 
-gavel-lang is a domain-specific language for off-chain sealed-bid auctions
-under an off-chain threshold authority that amends itself. It comes from
-lang-template with the tcc-wasm host. The reference is arXiv:2606.14939
-(see `design/DIGEST-2606.14939.md`). No program can have a runtime error.
+gavel-lang is a Cubical TT domain-specific language for off-chain ZK, FHE,
+and MPC sealed-bid auctions under off-chain t-of-n self-amending
+governance (`arXiv:2606.14939`). Every admitted program is total and free
+of runtime errors: rejections are explicit `Verdict` values or static
+refusal codes. The TinyCC compiler `langc` emits a total zero-import T1
+Wasm module replayed by `gaveld` alongside T2 Noir Groth16, T3 TFHE
+compare circuits, T4 Bristol Fashion / WRK member MPC, and T5 RFC 8785
+JSONL reports. The language comes from `lang-template` with the `tcc-wasm`
+host. The license is `MIT OR Apache-2.0`.
 
-Status: S9b DONE (commit pending), S9c NEXT. S9b adds the T1 entries
-`admitT1`, `slashT1`, `releaseT1`, `authorizeT1` and `amendCheckT1`, with
-the crypto prelude as emitted Wasm kernels. S9a: the kernel lowering to
-Wasm with `outcomeT1` as the first T1 entry. S8c: ChaCha20, the seed input
-and the MPC output check. S8b: the BN254 pairing,
-the Groth16 verifier and the golden Noir proofs (`elgVrf`, `outcomeVrf`,
-`shareVrf`). S8a: keccak-256,
-Poseidon, the BN254 G1 curve, the Schnorr check, signed certificates and
-Poseidon messages. S8: the machine `Word`,
-the field `Fr` and `Fp`, the C oracle and `REFUSE_APPROX`. S7 (the log):
-the Cubical TT kernel of ratify-lang
-a46d5df, R0 from ratify-lang 71f2c22 (total Nat operations,
-`REFUSE_PARTIAL`, and a Wasm writer that emits no trap form), and the
-gavel-lang words in `domain/domain.lang`: `Amount`, `Bids`, `Rule`,
-`Outcome`, `outcome`, the laws A1, A2 and A4, `REFUSE_AMOUNT` (S4), and
-`Hash`, `Party`, `Members`, `Committee`, `Certificate`, `Params`,
-`checkCert`, `outcomeOf`, the laws G1 to G3, `REFUSE_SAFETY`,
-`REFUSE_CENSOR`, `REFUSE_FORK` and `REFUSE_BOUND` (S5), and `Slot`,
-`Height`, the deadline fields of `Params`, `Sealed`, `SealedBid`, `Verdict`,
-`elgVrf`, `admit`, `slash`, `Opening`, `release`, the laws P2 and P3,
-`REFUSE_PEEK` and `REFUSE_DEADLINE` (S6), and `Ballot`, `Amendment`,
-`authorize`, `amendCheck`, `Entry`, `Log`, `append`, `paramsAt`, `Machine`,
-`replay`, the laws G4 and G5, `REFUSE_FIXPOINT` and `REFUSE_CLOCK` (S7).
-The rest of the crypto layers and the targets do not exist yet.
-`docs/PLAN.md` gives the readings, the route and the slices.
+Status: S20 DONE. Implemented: the Cubical TT kernel (15 type formers: 14
+DONE, 1 PARTIAL F15), 31 base names (21 types and 10 operations), 31 law
+rows (`10 DISCHARGED`, `13 ASSUMED`, `2 AT TARGET`, `6 EXTERNAL`), targets
+T1 to T5, `gaveld` replay and WRK member modes, `langc fmt`, `langc check
+--json`, `langc mcp`, `langc serve` x402 v2, discovery and funding
+metadata, and the agent skill `skills/gavel-lang/SKILL.md`. Slices S21
+(Python and Rust token baseline) and S22 (candidate milestones and close)
+remain. See `docs/PLAN.md` and `docs/STATUS.md`.
 
-## When to reach for gavel-lang (DRAFT)
+## What an agent gets
+
+- Static guarantees before bids. Ten of the 31 explicit law rows are
+  `DISCHARGED` in `domain/domain.lang` (`P2`, `P3`, `G1` to `G5`, `A1`,
+  `A2`, `A4`), with total zero-trap execution; invalid bids, late bids,
+  bad proofs, and unauthorized amendments reduce to `Verdict` values or
+  compile-time refusal codes.
+- Machine-readable diagnostics. `langc check --json` prints one RFC 8785
+  JCS line covering `71` coded diagnostics with fix hints
+  (`src/front/codes.c`), `16` section-7 refusals, and progress counts
+  (`parsed`, `typed`, and `10/13/2/6 = 31`).
+- One canonical syntax. `langc fmt [--check]` defines one canonical form,
+  idempotent across the 48-file corpus and `G1` to `G5`.
+- Local stdio and paid HTTP agent interfaces. `langc mcp` serves 5
+  authoring tools over stdio MCP `2025-11-25` with 0 network access
+  (`docs/MCP.md`). `langc serve` exposes 7 HTTP/1.1 routes behind x402 v2
+  at a flat `$0.01 USDC` on Base or Base Sepolia with 0 external
+  dependencies (`docs/SERVE.md`).
+- Five verified targets from one specification. T1 zero-import Wasm plus
+  `gaveld`, T2 Noir Groth16 (`docs/NOIR-RELATIONS.md`), T3 TFHE Boolean
+  compare circuits (`docs/TFHE-CIRCUIT.md`), T4 Bristol Fashion circuits
+  and the WRK member protocol (`docs/BRISTOL-CIRCUIT.md`,
+  `docs/WRK-PROTOCOL.md`), and T5 RFC 8785 JSONL closed-fact reports
+  (`docs/REPORT-JSON.md`).
+- Verified worked skill. `skills/gavel-lang/SKILL.md` provides a routing
+  table, mode rules, refusal reference, and 5 guest-mode examples (`G1` to
+  `G5`) verified byte-for-byte by `build/skilltool` in `make check`.
+  Python and Rust token-count comparisons are scheduled for S21.
+
+## When to reach for gavel-lang
 
 | Use gavel-lang when | Use something else when |
 |---|---|
-| You run a sealed-bid auction off chain, with a t-of-n committee that certifies deposits, timestamps bids and releases them together. | The auction runs on chain (EVM): use sealed-lang. |
-| You need first price or second price, a reserve and a fixed tie-break, with no runtime error. | You need only a self-amending threshold authority, with no auction: use ratify-lang. |
-| The winner and the price come from FHE (TFHE) or MPC (Bristol Fashion circuits), with a ZK eligibility proof for each bid. | You need approximate arithmetic (CKKS): gavel-lang refuses it. |
-| The auction rules change only by a t-of-n authorized amendment, and you want the checker to prove the rule facts first. | You need a wall clock: gavel-lang has log heights only. |
+| You specify an off-chain sealed-bid auction with ZK eligibility, FHE/MPC clearing, and off-chain t-of-n governance. | The auction lives on-chain in an EVM contract (use `sealed-lang`). |
+| You need first-price or second-price clearing with reserves, lowest-index tie-breaks, slashing, and zero runtime errors. | You only need threshold authority or governance without an auction (use `ratify-lang`). |
+| You require exact integer arithmetic across FHE (`langc tfhe`), MPC (`langc bristol`), and ZK (`langc noir`). | You need approximate arithmetic (CKKS, floating-point); `gavel-lang` refuses `ckks`, `approx`, `approximate`, `float`, and `double` (`REFUSE_APPROX`). |
+| You model protocol progression by deterministic log heights (`Height`), with deadlines ordered in `Params`. | You depend on wall-clock time or host ticks; `gavel-lang` refuses wall-clock names (`REFUSE_CLOCK`). |
+| Explicit assumptions and limits are acceptable: outcome reveals winner and price (`OI-10`), WRK MPC has abort without guaranteed output (`OI-14`), and bundled Groth16 keys are test keys (`OI-39`). | You need hidden-winner clearing, guaranteed-output MPC, or audited production Groth16 ceremony keys today. |
+
+## Demo
+
+Compile the T1 Wasm module and replay all 8 offline demo fixtures
+(`test/demo/D1.txt` to `D8.txt`, gated by `make check` as
+`demo rows: 8 checked, 0 mismatches`):
+
+```sh
+build/langc --kit build domain/t1.lang -o /tmp/t1r.wasm
+for row in test/demo/D1.txt test/demo/D2.txt test/demo/D3.txt test/demo/D4.txt test/demo/D5.txt test/demo/D6.txt test/demo/D7.txt test/demo/D8.txt; do
+  build/gaveld /tmp/t1r.wasm "$row"
+done
+```
+
+For the pure guest-mode walkthrough of the same scenario (admit, late bid,
+bad proof, double-bid slash, authorized release and outcome, amendment to
+`firstPrice`, and indexed log replay), see `examples/skill/g5-demo.lang`
+and `skills/gavel-lang/SKILL.md`.
+
+## Tools
+
+| Tool | Function |
+|---|---|
+| `langc check [--json]` | Typechecks a program; `--json` emits one JCS line with diagnostics, fix hints, and `10/13/2/6 = 31` progress counts (`docs/CHECK-JSON.md`). |
+| `langc fmt [--check]` | Prints canonical `.lang` syntax; `--check` verifies canonical form with exit 0 and 0 bytes stdout. |
+| `langc explain CODE` | Prints the fix hint for any of the 71 diagnostic codes in `src/front/codes.c`. |
+| `langc list-base` | Lists the 31 base types and operations with their `domain/domain.lang` line numbers. |
+| `langc show-law [LAW]` | Prints all 31 law rows or one row with its proof declarations (`10 DISCHARGED`). |
+| `langc eval`, `langc report` | Evaluates closed definitions (`eval`) and emits T5 RFC 8785 JSONL closed-fact reports (`docs/REPORT-JSON.md`). |
+| `langc build`, `noir`, `tfhe`, `bristol` | Exports T1 zero-import Wasm, T2 Noir Groth16, T3 TFHE circuits, and T4 Bristol Fashion circuits. |
+| `langc mcp` | Offline stdio JSON-RPC 2.0 MCP server (`2025-11-25`, 5 tools, `docs/MCP.md`). |
+| `langc serve` | Stateless HTTP/1.1 x402 v2 server (7 routes, `$0.01 USDC`, guest mode with `source` only, `docs/SERVE.md`). |
+| `gaveld` | Replays T1 Wasm traces (`gaveld MODULE TRACE`) and runs the T4 WRK member protocol (`gaveld member`, `docs/WRK-PROTOCOL.md`). |
+| `build/skilltool` | Offline C99 verifier for `skills/gavel-lang/SKILL.md` quotes and command outputs (`test/skilltool.c`). |
+| `build/metatool` | Offline C99 verifier for `server.json`, `openapi.yaml`, `llms.txt`, `funding.json`, and `.github/FUNDING.yml` (`test/metatool.c`). |
 
 ## Files
 
-- `docs/PLAN.md`: the plan, the rulings and the questions for the USER.
-- `design/DESIGN.md`: the domain design. It is the only source of the core
-  types and the core operations.
-- `design/DIGEST-2606.14939.md`: the paper digest, verbatim.
-- `AGENTS.md`: notes for coding agents (DRAFT).
-- `SPEC.md`: the specification. Fill each section.
-- `formers/FORMERS.md`: the type formers. `formers/tcc-wasm.md` gives their
-  status on the tcc-wasm host.
-- `probe/CAPABILITY.md`: the host probe.
-- `docs/STATUS.md` and `docs/VALIDATION.md`: the status and the gate results.
-- `docs/CHECK-JSON.md`: the JSON output schema, fix hints and progress counts
-  for `langc check --json` (A2, S16).
-- `docs/MCP.md`: the stdio JSON-RPC 2.0 MCP server (`langc mcp`) and authoring
-  CLI verbs `explain`, `list-base` and `show-law` (A4, S17).
-- `docs/SERVE.md`: the HTTP/1.1 authoring server (`langc serve`), routes,
-  x402 v2 payment flow, loopback facilitator client and count log (S18),
-  and the Base Sepolia test-network row `make check-testnet`, which is
-  built and tested offline (S18b; the project does no live run of it).
-- `test/crypto/crypto.lang` and `build/cryptotool`: the C oracle for the Word
-  and field ops (`src/crypto` is from quorum-lang 8d1a113). `test/gate.sh`
-  evaluates its 581 rows. `test/crypto/chacha.lang` has the ChaCha20 rows and
-  `test/crypto/att.lang` has the outcome attestation rows.
-- `docs/host/README.md`: how to build and test the host kit, and how to
-  replace the sample domain in `domain/`.
+| Path | What |
+|---|---|
+| `design/DESIGN.md`, `design/DIGEST-2606.14939.md` | Verbatim domain specification and paper digest (`arXiv:2606.14939`). |
+| `docs/PLAN.md`, `docs/STATUS.md` | Slice plan, 31 base names, 31 law rows, rulings, open items, and status. |
+| `AGENTS.md` | Concise operational notes for coding agents. |
+| `SPEC.md`, `docs/VALIDATION.md` | Draft specification and validation record (finalized in S22). |
+| `formers/FORMERS.md`, `formers/tcc-wasm.md` | Type formers and their status on the `tcc-wasm` host. |
+| `probe/CAPABILITY.md`, `docs/host/README.md` | Host capability probe and TinyCC Wasm host kit docs. |
+| `domain/` | `domain.lang` (carriers, ops, laws), `t1.lang` (T1 entries), and `wrk.lang` (T4 WRK party). |
+| `src/`, `host/`, `test/` | TinyCC compiler, `gaveld` engine/WRK host, and C/guest test suites. |
+| `docs/CHECK-JSON.md`, `docs/MCP.md`, `docs/SERVE.md` | Authoring JSON schema, stdio MCP protocol, and HTTP x402 v2 server spec. |
+| `docs/NOIR-RELATIONS.md`, `docs/TFHE-CIRCUIT.md`, `docs/BRISTOL-CIRCUIT.md`, `docs/WRK-PROTOCOL.md`, `docs/REPORT-JSON.md` | Target T2, T3, T4, WRK, and T5 specifications. |
+| `skills/gavel-lang/SKILL.md`, `examples/skill/` | Agent skill and 5 verified guest-mode examples `G1` to `G5`. |
+| `llms.txt`, `server.json`, `openapi.yaml` | Agent discovery index, MCP Registry manifest (`0.1.0`), and OpenAPI `3.1.0` contract. |
+| `funding.json`, `.github/FUNDING.yml` | Funding manifest (`v1.1.1`) and GitHub Sponsors config. |
+
+## Build and test
+
+- `make build` builds all 18 binaries (TinyCC tools plus `$(CC) -O2` host
+  binaries `enginetool`, `gaveld`, `wrktool`, and `membertool`).
+- `make check` runs the offline gate (`test/gate.sh`, `test/review.sh`,
+  `build/fronttool`, `build/pathtool`, `build/metatool --unit`, and
+  `check-clang`).
+- `make check-member-full` runs the full loopback WRK member check.
+
+`make check-testnet` is operator-only and not part of `make check`; live
+project runs are withdrawn (`Q-S18b-8 (a)`).
+
+## Funding
+
+- GitHub Sponsors: `.github/FUNDING.yml` and `funding.json` (`v1.1.1`).
+- Paid HTTP endpoints with x402 v2: `docs/SERVE.md` (`$0.01 USDC` on Base
+  or Base Sepolia).
+- Candidate milestones are deferred to S22 (`docs/PLAN.md` section 9 row
+  B3).
+
+## License
+
+MIT OR Apache-2.0. See `LICENSE-MIT` and `LICENSE-APACHE`.

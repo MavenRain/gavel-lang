@@ -1,0 +1,23 @@
+-- G3: a slash by evidence in guest mode. proofA and proofB are the golden
+-- Noir eligibility proofs of two bids with the same deposit and handle hA
+-- and different commitments. Every bad case gives a Verdict, never a
+-- runtime error. Equal commitments are not evidence (law P3).
+def rootA : Root := root (hash eligPub0)
+
+def hA : Handle := handle (hash eligPub1)
+
+def cmA : Commitment := commitment (hash eligPub2)
+
+def cmB : Commitment := commitment (hash elig2Pub2)
+
+def proofA : EligibilityProof := elgProof eligPrfA eligPrfB eligPrfC
+
+def proofB : EligibilityProof := elgProof elig2PrfA elig2PrfB elig2PrfC
+
+def slashValid : Verdict := slash rootA hA cmA proofA cmB proofB
+
+def slashSame : Verdict := slash rootA hA cmA proofA cmA proofA
+
+def slashBadProof : Verdict := slash rootA hA cmA proofA cmB proofA
+
+def p3Same : Path Verdict slashSame (invalid notAccepted) := p3Slash rootA hA cmA proofA proofA

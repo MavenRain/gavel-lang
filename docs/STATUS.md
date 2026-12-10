@@ -1,18 +1,20 @@
 # gavel-lang status
 
-The build implements slice S8c of `docs/PLAN.md`: the Cubical TT kernel of
-ratify-lang a46d5df (a port of permit-lang 3d47120), R0 in the kernel and
-the Wasm writer, ported from ratify-lang 71f2c22, without the affine layer
-(Q-S0-14 (a), Q-S2-1 (a), Q-S3-1 (a)), the auction rule (Q-S4-1 (a) to
-Q-S4-7 (a)), the committee (Q-S5-1 (a) to Q-S5-11 (a)) and the sealed bid
-(Q-S6-1 (b) to Q-S6-9 (a)) the log (Q-S7-1 (a) to Q-S7-10 (a)) and the machine `Word`, the field and
-the C oracle (Q-S8-1 (a) to Q-S8-9 (a)) and the crypto prelude part 1:
-keccak-256, Poseidon, the G1 curve and the Schnorr check (Q-S8a-1 (a) to
-Q-S8a-10 (a)) and the crypto prelude part 2: the BN254 pairing and the
-Groth16 verifier of the Noir proofs (Q-S8b-1 (a) to Q-S8b-20 (a)) and the
-crypto prelude part 3: ChaCha20, the seed input and the MPC output check
-(Q-S8c-2 to Q-S8c-5). It does not complete M0. S8c is DONE (commit
-pending). The next slice is S9: the Wasm module with the prelude.
+The build implements slices S0 to S20 of `docs/PLAN.md` (section 12): the
+Cubical TT kernel of ratify-lang a46d5df (a port of permit-lang 3d47120)
+with R0 from ratify-lang 71f2c22 and without the affine layer (S2, S3);
+the auction domain (S4 to S7); the crypto prelude (S8 to S8c); T1, the
+Wasm entries, `gaveld` and the demo (S9a to S10, S14c); T5, the JSON
+report (S11); T2, the ZK and TFHE share relations (S12); T3, the FHE
+compare circuit (S13); T4, the Bristol circuits and the WRK party program
+(S14, S14b); the agent tools `langc fmt`, `langc check --json`, `langc
+mcp` and `langc serve` behind x402 (S15 to S18b); the discovery and
+funding metadata (S19); and the agent skill `skills/gavel-lang/SKILL.md`
+with the final `README.md` and `AGENTS.md` (S20). The gate builds 18
+binaries and has 95 kept lines. S20 is DONE (u7 close gate GREEN); the
+USER commit is pending. It does not complete M0. The next
+slice is S21 (A6, the token comparison against Python and Rust); the close
+S22 comes after S21.
 
 ## Implemented
 
@@ -459,8 +461,34 @@ pending). The next slice is S9: the Wasm module with the prelude.
   Hand mutants (u5 and u5b, `W/s19/u5-mutants.md`): 46 of 55 KILLED
   across the targets M1..M9; 9 SURVIVED, each wanted; 0 oracle gaps; 0
   diagnostics with a raw 40-digit hex address. `OI-2` and `OI-3` CLOSED,
-  `OI-49` OPEN (`server.json` `packages` and `remotes`). The close full
-  gate (u7) runs before the S19 commit.
+  `OI-49` OPEN (`server.json` `packages` and `remotes`). S19 is commit
+  `1653aa4`.
+- S20: the agent skill (A3, A5, B1 SKILL.md part, B4; `Q-S20-1..4 (a)`,
+  `D-S20-s4-1`, `D-S20-s5-1`): `skills/gavel-lang/SKILL.md` with the 5
+  standalone canonical guest-mode examples
+  `examples/skill/g1-second-price.lang` to `g5-demo.lang` (quoted
+  verbatim, `R = 24` checked output rows); the 18th binary
+  `build/skilltool` (`test/skilltool.c`, a C99 port) with 3 negative
+  fixtures in `test/skill/`; the final `README.md` ("What an agent gets"
+  from measured S1..S19 facts, the "When to reach for gavel-lang" table)
+  and `AGENTS.md`; `llms.txt` (18 links) and `test/metatool.c`
+  (`LLMS_CORE`, `LLMS_DRAFTS`, `unit_llms`); `Makefile` wiring and
+  `check-clang` line; `test/gate.sh` S20 `skill` block (4 kept lines:
+  `skill checks: 5 of 5`, `skill quotes: 5 of 5`, `skill outputs: 24 of
+  24`, `skill negatives: 3 of 3`; solo CPU `6.25 s`, budget `7.0 s`).
+  `src/` is byte-equal to `1653aa4`. Baseline gate on `1653aa4`: 91 kept
+  lines. Full u4 gate GREEN (`make -B check`): rc 0, 95 kept lines
+  identical to `W/s20/gate-s20-u4-want.txt` (`77b96a85`), 18 binaries
+  pinned, children CPU `1149.3 s`, peak RSS `1295232 KiB`. Hand mutants
+  (u5, `W/s20/u5-mutants.md`): 55 of 55 as predicted, 39 KILLED across
+  the targets M1..M5, 16 SURVIVED, each wanted (13 paired guard-necessity
+  proofs, 3 at the limit of the 3-fixture oracle). The section 6 counts
+  and the open items do not change. Close full gate (u7, `make -B check`)
+  GREEN: rc 0, guard none, 0 B mkerr, 95 kept lines identical to
+  `W/s20/gate-s20-u4-want.txt` (`77b96a85`), 18 of 18 binaries identical
+  to `W/s20/u4-bins.sha1` (`f1c7f8b3`), children CPU `1145.9 s` (budget
+  `1320 s`), peak RSS `1929104 KiB`, `check-clang` 0 warnings,
+  `doc-check.pl` 0 problems.
 - The gate (S18b, 84 kept lines, `W/s18b/gate-s18b-u4-want.txt` `7f87cb65`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
@@ -496,8 +524,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
 
 ## Remaining M0 work
 
-1. S20 to S22: A3, A5, A6, B1, B3, B4, and the close (A7 and B2 are DONE
-   in S19; registry submission is a USER step). The live run of
+1. S21 and S22: A6 (S21), B3 and the close (S22: the final `SPEC.md`,
+   `probe/CAPABILITY.md` and `docs/VALIDATION.md`). A3, A5, B1 and B4
+   are DONE in S20; A7 and B2 are DONE in S19; registry submission is a
+   USER step. The live run of
    `make check-testnet` is not in this list: it is withdrawn
    (`Q-S18b-8 (a)`).
    S9a lowers `outcome` with no crypto
@@ -533,7 +563,10 @@ pending). The next slice is S9: the Wasm module with the prelude.
    `make check-testnet`, 8 gate lines, `Q-S18b-1..8`, `D-S18b-1..6`); its
    live run is withdrawn. S19 adds the 5 discovery and funding metadata
    files and `build/metatool` (6 gate lines, `Q-S19-1..4`,
-   `Q-S19-5a/b/c`). S20 comes next.
+   `Q-S19-5a/b/c`). S20 adds `skills/gavel-lang/SKILL.md`, the 5
+   `examples/skill/` files, `build/skilltool` and `test/skill/` (4 gate
+   lines, `Q-S20-1..4`, `D-S20-s4-1`, `D-S20-s5-1`), and the final
+   `README.md` and `AGENTS.md`. S21 comes next.
 
 ## Known limits
 
