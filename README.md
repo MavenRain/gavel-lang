@@ -10,14 +10,16 @@ compare circuits, T4 Bristol Fashion / WRK member MPC, and T5 RFC 8785
 JSONL reports. The language comes from `lang-template` with the `tcc-wasm`
 host. The license is `MIT OR Apache-2.0`.
 
-Status: S20 DONE. Implemented: the Cubical TT kernel (15 type formers: 14
-DONE, 1 PARTIAL F15), 31 base names (21 types and 10 operations), 31 law
+Status: S22 DONE (M0 closed). Implemented: the Cubical TT kernel (15 type
+formers: 14 DONE, 1 PARTIAL F15), 31 base names (21 types and 10 operations), 31 law
 rows (`10 DISCHARGED`, `13 ASSUMED`, `2 AT TARGET`, `6 EXTERNAL`), targets
 T1 to T5, `gaveld` replay and WRK member modes, `langc fmt`, `langc check
 --json`, `langc mcp`, `langc serve` x402 v2, discovery and funding
-metadata, and the agent skill `skills/gavel-lang/SKILL.md`. Slices S21
-(Python and Rust token baseline) and S22 (candidate milestones and close)
-remain. See `docs/PLAN.md` and `docs/STATUS.md`.
+metadata, the agent skill `skills/gavel-lang/SKILL.md`, and the S21 token
+baseline (`docs/TOKEN-BASELINE.md`). `make build` builds 19 binaries. S22
+finalized `SPEC.md`, `probe/CAPABILITY.md`, and `docs/VALIDATION.md`, and
+added the B3 candidate milestones M1 to M5 in `docs/PLAN.md` section 9.
+See `docs/PLAN.md` and `docs/STATUS.md`.
 
 ## What an agent gets
 
@@ -46,7 +48,10 @@ remain. See `docs/PLAN.md` and `docs/STATUS.md`.
 - Verified worked skill. `skills/gavel-lang/SKILL.md` provides a routing
   table, mode rules, refusal reference, and 5 guest-mode examples (`G1` to
   `G5`) verified byte-for-byte by `build/skilltool` in `make check`.
-  Python and Rust token-count comparisons are scheduled for S21.
+- Fewer tokens than Python or Rust. The S21 offline estimate for `G1` to
+  `G5` is `2.40x` for Python and `3.57x` for Rust over the gavel-lang
+  sources (`build/tokcount --estimate`, `docs/TOKEN-BASELINE.md`);
+  `make check-baseline` reports `token outputs: 10 of 10`.
 
 ## When to reach for gavel-lang
 
@@ -92,6 +97,7 @@ and `skills/gavel-lang/SKILL.md`.
 | `gaveld` | Replays T1 Wasm traces (`gaveld MODULE TRACE`) and runs the T4 WRK member protocol (`gaveld member`, `docs/WRK-PROTOCOL.md`). |
 | `build/skilltool` | Offline C99 verifier for `skills/gavel-lang/SKILL.md` quotes and command outputs (`test/skilltool.c`). |
 | `build/metatool` | Offline C99 verifier for `server.json`, `openapi.yaml`, `llms.txt`, `funding.json`, and `.github/FUNDING.yml` (`test/metatool.c`). |
+| `build/tokcount` | Offline C99 token estimator and table checker for the S21 baseline (`test/tokcount.c`, `docs/TOKEN-BASELINE.md`). |
 
 ## Files
 
@@ -100,7 +106,8 @@ and `skills/gavel-lang/SKILL.md`.
 | `design/DESIGN.md`, `design/DIGEST-2606.14939.md` | Verbatim domain specification and paper digest (`arXiv:2606.14939`). |
 | `docs/PLAN.md`, `docs/STATUS.md` | Slice plan, 31 base names, 31 law rows, rulings, open items, and status. |
 | `AGENTS.md` | Concise operational notes for coding agents. |
-| `SPEC.md`, `docs/VALIDATION.md` | Draft specification and validation record (finalized in S22). |
+| `SPEC.md`, `docs/VALIDATION.md` | Final M0 specification and validation record (S22). |
+| `docs/TOKEN-BASELINE.md`, `test/baseline/` | S21 Python and Rust token baseline and its reference programs. |
 | `formers/FORMERS.md`, `formers/tcc-wasm.md` | Type formers and their status on the `tcc-wasm` host. |
 | `probe/CAPABILITY.md`, `docs/host/README.md` | Host capability probe and TinyCC Wasm host kit docs. |
 | `domain/` | `domain.lang` (carriers, ops, laws), `t1.lang` (T1 entries), and `wrk.lang` (T4 WRK party). |
@@ -113,12 +120,14 @@ and `skills/gavel-lang/SKILL.md`.
 
 ## Build and test
 
-- `make build` builds all 18 binaries (TinyCC tools plus `$(CC) -O2` host
+- `make build` builds all 19 binaries (TinyCC tools plus `$(CC) -O2` host
   binaries `enginetool`, `gaveld`, `wrktool`, and `membertool`).
 - `make check` runs the offline gate (`test/gate.sh`, `test/review.sh`,
   `build/fronttool`, `build/pathtool`, `build/metatool --unit`, and
   `check-clang`).
 - `make check-member-full` runs the full loopback WRK member check.
+- `make check-baseline` runs the offline token baseline check
+  (`token outputs: 10 of 10`; not part of `make check`).
 
 `make check-testnet` is operator-only and not part of `make check`; live
 project runs are withdrawn (`Q-S18b-8 (a)`).
@@ -128,8 +137,9 @@ project runs are withdrawn (`Q-S18b-8 (a)`).
 - GitHub Sponsors: `.github/FUNDING.yml` and `funding.json` (`v1.1.1`).
 - Paid HTTP endpoints with x402 v2: `docs/SERVE.md` (`$0.01 USDC` on Base
   or Base Sepolia).
-- Candidate milestones are deferred to S22 (`docs/PLAN.md` section 9 row
-  B3).
+- Candidate milestones M1 to M5: `docs/PLAN.md` section 9
+  (`Candidate milestones (B3)`). They are candidates only; the USER runs
+  any campaign.
 
 ## License
 

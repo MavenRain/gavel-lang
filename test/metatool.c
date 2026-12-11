@@ -1237,13 +1237,8 @@ static const char *const LLMS_SECTIONS[] = {
 /* The documents that llms.txt must link. */
 static const char *const LLMS_CORE[] = {
     "skills/gavel-lang/SKILL.md", "docs/MCP.md", "docs/SERVE.md", "openapi.yaml", "server.json",
-    "funding.json", "domain/domain.lang", "docs/PLAN.md", "docs/TOKEN-BASELINE.md", "README.md",
-    "AGENTS.md",
-};
-
-/* The S22 drafts that llms.txt must not link. */
-static const char *const LLMS_DRAFTS[] = {
-    "SPEC.md", "docs/STATUS.md", "docs/VALIDATION.md",
+    "funding.json", "domain/domain.lang", "probe/CAPABILITY.md", "SPEC.md", "docs/PLAN.md",
+    "docs/VALIDATION.md", "docs/STATUS.md", "docs/TOKEN-BASELINE.md", "README.md", "AGENTS.md",
 };
 
 /* Copies n bytes and adds a NUL. Returns 0 when the text is empty or too long. */
@@ -1475,7 +1470,6 @@ static int check_llms(const char *text, size_t len, Ck *ck)
         const char *p = doc.links[i];
 
         if (!need(ck, link_relative(p), "llms.txt: the link %s is not a canonical repository-relative path", p)
-            || !need(ck, !IN(p, LLMS_DRAFTS), "llms.txt: the link %s goes to an S0 draft", p)
             || !need(ck, llms_link_count(&doc, p) == 1, "llms.txt: the link %s appears more than once", p)
             || !need(ck, regular_file(p), "llms.txt: the link %s is not a regular file", p)) {
             return 0;
@@ -1931,8 +1925,8 @@ static int unit_llms(void)
     return llms_ok(GOOD, &doc) && strcmp(doc.title, "t") == 0 && doc.section_count == 2 && doc.link_count == 3
         && strcmp(doc.sections[1], "B") == 0 && doc.section_links[0] == 2 && strcmp(doc.links[0], "a/b.md") == 0
         && strcmp(doc.links[2], "d.md") == 0
-        && !IN("AGENTS.md", LLMS_DRAFTS) && !IN("README.md", LLMS_DRAFTS) && IN("SPEC.md", LLMS_DRAFTS)
-        && IN("docs/STATUS.md", LLMS_DRAFTS) && IN("docs/VALIDATION.md", LLMS_DRAFTS)
+        && IN("SPEC.md", LLMS_CORE) && IN("probe/CAPABILITY.md", LLMS_CORE)
+        && IN("docs/STATUS.md", LLMS_CORE) && IN("docs/VALIDATION.md", LLMS_CORE)
         && IN("skills/gavel-lang/SKILL.md", LLMS_CORE) && IN("docs/TOKEN-BASELINE.md", LLMS_CORE)
         && IN("README.md", LLMS_CORE) && IN("AGENTS.md", LLMS_CORE)
         && link_relative("docs/MCP.md") && !link_relative("./SPEC.md") && !link_relative("docs//STATUS.md")

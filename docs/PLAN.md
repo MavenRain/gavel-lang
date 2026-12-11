@@ -18,7 +18,9 @@ questions. "design sec N" is section N of `design/DESIGN.md`. Section 14
 lists the questions for the USER. A reading that is not ruled stays a
 recommendation.
 
-Status: S12 DONE, S13 NEXT. S12 builds T2, the Noir
+Status: S22 DONE (M0 closed). All slices S0 to S22 are DONE; see section 12
+for S13 to S22 and `docs/STATUS.md` for the current state.
+S12 DONE: S12 builds T2, the Noir
 relation export (`docs/NOIR-RELATIONS.md`): `langc [--kit] noir PROG`
 (`src/front/noir.c`, `src/front/noir.h`, sharing `report_params` in
 `src/front/report.c`) writes one Noir library module (`lib.nr`,
@@ -430,6 +432,12 @@ the crypto prelude in Wasm).
 | 2026-12-10 | Q-S21-4 (a): `llms.txt` links `docs/TOKEN-BASELINE.md` (18 to 19 links); `test/metatool.c` adds it to `LLMS_CORE` (10 to 11) and to `unit_llms`. `src/`, `README.md`, `AGENTS.md`, `skills/gavel-lang/SKILL.md`, `examples/`, `test/skilltool.c`, `test/skill/`, `server.json`, `openapi.yaml`, `funding.json` and `.github/` stay byte-equal to `5b39af5`; the section 6 counts `10/13/2/6 = 31` do not change. (USER, S21 s1) |
 | 2026-12-10 | Q-S21-5 (a): the Python and Rust baselines model the crypto symbolically. A proof or a signature is a named value that carries what it attests (`Proof(root, handle, commitment)`, `Sig(signer, message)`), a verifier compares fields, there are 0 hex constants, and the domain logic is ported exactly. The Notes of `docs/TOKEN-BASELINE.md` state that the crypto is modeled. (USER, S21 s3) |
 | 2026-12-10 | D-S21-s4-1: as in G1 and G2, each `Path` definition and each `refl` field of a guest file becomes a concrete law check in the Python and Rust baselines before the rows print (G3 `p3Same`; G4 `cmSafe`, `cmCensor`, `prFork`, `prOrder`, `eaOk`, `ruleAt0`, `ruleAt1`; G5 the same guards with `opOk`, `eaOk`, `admitValid`, `admitLate`, `admitBadProof`, `slashValid`, `amendValid`, `p3Demo`). Each G declares only the `Reason` variants it uses. (S21 s4) |
+| 2026-12-10 | Q-S22-1 (a): full M0 close per section 12 row S22 plus narrow M0-close status refresh in `README.md` and `AGENTS.md`: finalize `SPEC.md`, `probe/CAPABILITY.md` and `docs/VALIDATION.md`; update `docs/PLAN.md` and `docs/STATUS.md`; unfreeze `README.md` and `AGENTS.md` only to update stale S20 status (`S22 DONE (M0 closed)`, 19 binaries, S21 token baseline, S22 finalized docs and B3 pointer); unfreeze `llms.txt` and `test/metatool.c` per `Q-S22-4 (a)`. All other 638 of 647 tracked files stay byte-equal to `b253e4c` (including `src/`, `host/`, `domain/`, `examples/`, `noir/`, `skills/`, `test/skilltool.c`, `test/skill/`, `server.json`, `openapi.yaml`, `funding.json`, `.github/`, `design/`, `Makefile`, `test/gate.sh` and all S21 files), and `docs/PLAN.md` sections 4 and 6 (`10/13/2/6 = 31`) stay unchanged. (USER, S22 s1) |
+| 2026-12-10 | Q-S22-2 (a): B3 candidate milestones stay PLAN-only per `Q-S0-23 (a)`: add a `### Candidate milestones (B3)` subsection in `docs/PLAN.md` section 9 with 5 concrete candidate milestones `M1..M5`, each with scope/OI, deliverable and acceptance command, explicitly noting candidates only (not funded or scheduled; not part of `make check`; any AgentFund campaign is USER-only). No new `docs/MILESTONES.md`. (USER, S22 s1) |
+| 2026-12-10 | Q-S22-3 (a): `docs/VALIDATION.md` combines an M0 close summary (toolchains, 19 binaries, 97 kept lines, measured CPU/RSS, non-gate offline `make check-baseline` and `make check-member-full`, excluded network/USER-key `make check-testnet` and `make tokens`, S22 hand mutants and S22 close verification) with a compact S0 to S22 slice validation table (1 row per slice: commit, gate counts, mutant ratio, citing `docs/PLAN.md` section 12). (USER, S22 s1) |
+| 2026-12-10 | Q-S22-4 (a): promote finalized close docs into `llms.txt` and `LLMS_CORE`: link `SPEC.md`, `probe/CAPABILITY.md`, `docs/STATUS.md` and `docs/VALIDATION.md` in `llms.txt` (19 to 23 links); in `test/metatool.c` add all 4 to `LLMS_CORE` (11 to 15), remove the now-empty `LLMS_DRAFTS` array and draft-reject check (C99 forbids empty arrays) and update `unit_llms`. Keep `test/gate.sh` untouched at 97 kept lines (0 new kept lines). (USER, S22 s1) |
+| 2026-12-10 | Q-S22-5 (a): compact `u2..u6` schedule with 1 full `make -B check` final close gate (skipping a redundant baseline gate on `b253e4c`, since S21 u4/u7 and STEP 0 already pinned 97/97 kept lines and 19/19 binaries). (USER, S22 s1) |
+| 2026-12-10 | Q-S22-6 (a): keep versions frozen (`server.json` and `openapi.yaml` `"0.1.0"`, `test/metatool.c` `META_VERSION "0.1.0"`, `src/mcp.c` `"S17"`, no `VERSION` file); keep all 34 unclosed section 13 open items as documented limits with a 50-OI close tally (`16 CLOSED`, `4` enforced/measured/scoped/stated, `30` open/standing) at the end of `docs/PLAN.md` section 13; put optional post-commit USER `v0.1.0` tag and push commands plus the outward USER checklist in `W/S22-HANDOFF.md`. Zero commits, tags, pushes or network actions by the agent. (USER, S22 s1) |
 
 The seed is `bin/new-lang.sh gavel-lang tcc-wasm` from lang-template
 5265a2a. The kit gives the parser, the checker, the evaluator, the lowering
@@ -891,9 +899,9 @@ do.
 | A5 | "AGENTS.md and a README table saying when to use the language" | `AGENTS.md` and the README table. DRAFT at S0, final at S20 (`Q-S20-3 (a)`, DONE). | S0, S20 (DONE) |
 | A6 | "a token-count comparison against Python and Rust" | G1 to G5 and the demo in three languages, equal outputs, `docs/TOKEN-BASELINE.md` (Q-S0-26, `Q-S21-1..5 (a)`, `D-S21-s4-1`). DONE in S21: the 10 `langc eval` rows of G1..G5 (G5 is the demo in guest mode) in `.lang`, Python (`test/baseline/*.py`) and Rust (`test/baseline/rust/`); `make check-baseline` prints `token outputs: 10 of 10`. The offline estimate `ceil(bytes / 4)` in `docs/TOKEN-BASELINE.md` gives Python `2.40x` and Rust `3.57x` the `.lang` estimate; `build/tokcount` checks it offline in `make check`. `make tokens` (the API `count_tokens` route) is wired and fails closed without a key; the live run is `OI-50`. | S21 (DONE) |
 | A7 | "List where agents look. That means an MCP server entry in the public registries, an OpenAPI description, and the price in the 402 response." | `server.json` (Q-S0-19), `openapi.yaml` (Q-S0-20), the 402 body (section 8.4, `docs/SERVE.md`, DONE in S18); `server.json` and `openapi.yaml` DONE in S19, checked by `build/metatool`. Registry submission: USER. | S18 (402 DONE), S19 (DONE) |
-| B1 | block 2 item 1 (agent-consumable and payable) | `langc serve` behind x402 (offline DONE in S18; test-network row built and tested offline in S18b, live run withdrawn by `Q-S18b-8 (a)`); the SKILL.md of A3 (DONE in S20; the final `SPEC.md`, `probe/CAPABILITY.md` and `docs/VALIDATION.md` stay S22). | S18 (DONE), S18b (DONE), S20 (DONE) |
+| B1 | block 2 item 1 (agent-consumable and payable) | `langc serve` behind x402 (offline DONE in S18; test-network row built and tested offline in S18b, live run withdrawn by `Q-S18b-8 (a)`); the SKILL.md of A3 (DONE in S20); the final `SPEC.md`, `probe/CAPABILITY.md` and `docs/VALIDATION.md` (DONE in S22, `Q-S22-1 (a)`, `Q-S22-4 (a)`). | S18 (DONE), S18b (DONE), S20 (DONE), S22 (DONE) |
 | B2 | block 2 item 2 (discovery and funding signals) | `.github/FUNDING.yml`, `funding.json`, `llms.txt` (Q-S0-21), DONE in S19, checked by `build/metatool`; AGENTS.md. | S19 (DONE) |
-| B3 | block 2 item 3 (agent-native funding rails) | Candidate milestones in this plan only (Q-S0-23). Any AgentFund campaign: USER. | S22 |
+| B3 | block 2 item 3 (agent-native funding rails) | Candidate milestones in this plan only (Q-S0-23, `Q-S22-2 (a)`, `### Candidate milestones (B3)` below, M1..M5). Any AgentFund campaign: USER. | S22 (DONE) |
 | B4 | block 2 item 4 (frame the value in agent terms) | README section "What an agent gets" (Q-S0-24), DONE in S20 from measured S1..S19 facts (`Q-S20-3 (a)`). | S20 (DONE) |
 
 USER steps: deploy `langc serve`, its public TLS reverse proxy, and a local
@@ -905,6 +913,20 @@ own inputs, `docs/SERVE.md`); deploy the TLS proxy of each member
 (`Q-S1-9 (b)`); publish `server.json` to the MCP Registry; list the
 endpoint in x402 discovery surfaces; run any AgentFund campaign; make the
 repo public.
+
+### Candidate milestones (B3)
+
+These are candidate milestones after M0 (`Q-S0-23 (a)`, `Q-S22-2 (a)`).
+They are candidates only: they are not funded, not scheduled, and not part
+of `make check`. The USER runs any AgentFund campaign.
+
+| Milestone | Scope | Deliverable | Acceptance |
+|---|---|---|---|
+| M1: Live API token counts | Closes `OI-50` | Run `make tokens` with the USER key, replace the offline estimate block in `docs/TOKEN-BASELINE.md` with the live counts, and update the estimate compare in `test/gate.sh`. | `make tokens` (USER key), then `make check-baseline` and `make check` pass. |
+| M2: Production Groth16 setup and 4-public `outcomeVrf` | Closes `OI-39`, `OI-47` | Replace the S8b test keys with keys from a production setup, and bind `bids_cm` in the guest `outcomeVrf` to match `noir/outcome`. | `make check` passes with the T2 rows on the new keys. |
+| M3: Bind `amTo` in `amendMsg` and add a `noSale` attestation | Closes `OI-46`, `OI-44` | Bind the new `Params` hash in `amendMsg`, define a distinct attestation message for `noSale`, and refresh the fixtures and the T1 rows. | `make check` passes with the refreshed fixtures. |
+| M4: Bristol tally arena lift above `n = 256` | Closes `OI-48` | Measure and reduce the `langc` arena use of `langc --kit bristol --kind tally`. | `n = 512` and `n = 1024` pass inside the arena limit, and `make check` passes. |
+| M5: Live Base Sepolia x402 run, or MCP release packages and remotes | Exercises `OI-19` or closes `OI-49` | An operator runs `make check-testnet` with the operator's own inputs and 0 secrets in git, or `server.json` gets release `packages` and hosted `remotes` and `build/metatool` checks them. | The operator run passes, or `build/metatool --check` passes with the new fields. |
 
 ## 10. Tests
 
@@ -1019,6 +1041,20 @@ harness. The kit's node differential stays.
   has 41 of 57 KILLED, each as predicted (14 survivors are paired
   guard-necessity proofs, 2 survivors are at the limit of the oracle of
   the 1-fixture port).
+- Close verification (S22, M0 close, `Q-S22-1..6 (a)`): `llms.txt` grows
+  from 19 to 23 links (`SPEC.md`, `probe/CAPABILITY.md`, `docs/STATUS.md`,
+  `docs/VALIDATION.md`), `test/metatool.c` extends `LLMS_CORE` from 11 to
+  15, drops `LLMS_DRAFTS` and updates `unit_llms` (`build/metatool --unit`:
+  `meta unit: 6 passed`; `--check`: 4 of 4; all 5 `--negative` kinds
+  rejected; `make check-clang` 0 warnings). `test/gate.sh` stays untouched
+  at 97 kept lines and 19 binaries. The S22 u4 copy-tree hand mutant run
+  (`W/s22/u4-mutants.md`, M1..M8 across `llms.txt`, `test/metatool.c` and
+  `SPEC.md`) has `8 of 8` KILLED. The S22 u6 final close gate (`make -B
+  check`, quiet host, 4 GiB fail-closed RSS guard) has rc 0, guard none,
+  0 B make stderr, 97 of 97 kept lines, 19 binaries (18 byte-equal to
+  S21, `build/metatool` at its S22 hash), 1225.3 s children CPU (inside
+  the 1380 s budget), 1325.5 s wall and 1348048 KiB peak tree RSS; `make
+  check-baseline` has `token outputs: 10 of 10`.
 
 ## 11. Port sources
 
@@ -1071,7 +1107,7 @@ One session for each slice: scope, gate, mutants, docs, close.
 | S19 | A7 and B2: `server.json`, `openapi.yaml`, `llms.txt`, `funding.json`, `.github/FUNDING.yml` (`Q-S19-1..4 (a)`, `Q-S19-5a/b/c (a)`, ported from `rampart-lang` `a14f8ef`). `build/metatool` (`test/metatool.c`, the 17th binary): `--unit` (6 units), `--check` of the 5 files (`meta server: 1 of 1`, `meta openapi: 7 of 7`, `meta llms: 1 of 1`, `meta funding: 1 of 1`) and 5 `--negative` kinds; OI-5 rule (no unverified hex address) in each file, with diagnostics that give the byte offset only. `Makefile` wiring and `check-clang` line; `test/gate.sh` S19 `meta` block (6 kept lines, 91 in total). Edits only in the 5 new files, `test/metatool.c`, `Makefile`, `test/gate.sh` and the docs; `src/` is byte-equal to S18b. Baseline gate on `765662c`: 84 kept lines. Full u4 gate GREEN (`make -B check`): 91 kept lines identical to `W/s19/gate-s19-u4-want.txt` (`989f0713`), 16 of 17 binaries equal to the baseline (new `build/metatool`), `check-clang` 0 warnings. Hand mutants (u5 and u5b, `W/s19/u5-mutants.md`, `W/s19/u5-run.json`, 55 mutants across the targets M1..M9): `46/55` KILLED, each target and each of the 6 new kept lines with 1 or more kills; 9 SURVIVED, each wanted (design-equivalent or control proofs); 0 diagnostics with a raw 40-digit hex address. Closes `OI-2` and `OI-3`; opens `OI-49`. | DONE |
 | S20 | A3, A5, B1 (the SKILL.md part) and B4 (`Q-S20-1..4 (a)`, `D-S20-s4-1`, `D-S20-s5-1`): `skills/gavel-lang/SKILL.md` with the 5 standalone canonical guest-mode examples `examples/skill/g1-second-price.lang` to `g5-demo.lang` (G1 a second-price auction, G2 a reserve and a tie, G3 a slash by evidence, G4 an amendment of the auction rule, G5 the demo) and `R = 24` checked output rows; `build/skilltool` (`test/skilltool.c`, the 18th binary) with 3 negative fixtures in `test/skill/`; the final `README.md` ("What an agent gets", the "When to reach for gavel-lang" table) and `AGENTS.md`; `llms.txt` (18 links) and `test/metatool.c` (`LLMS_CORE`, `LLMS_DRAFTS`, `unit_llms`); `Makefile` wiring and `check-clang` line; `test/gate.sh` S20 `skill` block (4 kept lines, 95 in total). `src/` is byte-equal to `1653aa4`; the section 6 counts and the open items do not change. Baseline gate on `1653aa4`: 91 kept lines, 17 binaries. Full u4 gate GREEN (`make -B check`): rc 0, 95 kept lines identical to `W/s20/gate-s20-u4-want.txt` (`77b96a85`), 18 binaries pinned (`W/s20/u4-bins.sha1`), children CPU `1149.3 s` (budget `1320 s`), peak RSS `1295232 KiB`; solo S20 block CPU `6.25 s` (budget `7.0 s`). Hand mutants (u5, `W/s20/u5-mutants.md`, `W/s20/u5-run.json`, 55 mutants across the targets M1..M5): 55 of 55 as predicted, `39/55` KILLED, each target and each of the 4 new kept lines with 1 or more kills; 16 SURVIVED, each wanted (13 paired guard-necessity proofs, 3 at the limit of the 3-fixture oracle). The close gate (u7, `make -B check`) is GREEN: rc 0, guard none, 0 B mkerr, 95 kept lines identical to `W/s20/gate-s20-u4-want.txt` (`77b96a85`), 18 of 18 binaries identical to `W/s20/u4-bins.sha1` (`f1c7f8b3`), children CPU `1145.9 s` (budget `1320 s`), peak RSS `1929104 KiB`, `check-clang` 0 warnings, `doc-check.pl` 0 problems. | DONE |
 | S21 | A6: the token comparison (`Q-S21-1..5 (a)`, `D-S21-s4-1`): the 10 `langc eval` rows of G1..G5 in Python (`test/baseline/g1-second-price.py` to `g5-demo.py`, stdlib only) and Rust (`test/baseline/rust/`, std only, 0 dependencies), byte-equal to `build/langc eval` (`make check-baseline`: `token outputs: 10 of 10`); `docs/TOKEN-BASELINE.md` with the offline estimate `ceil(bytes / 4)` of the 15 counted files (`.lang` 8619 B / 2156, Python 20679 B / 5172 = `2.40x`, Rust 30758 B / 7690 = `3.57x`); `build/tokcount` (`test/tokcount.c` with the test-only `test/sha256.c` and `test/sha256.h`, the 19th binary) with 1 negative fixture `test/token/bad-hash.md`; `make tokens` wired and not run (`OI-50`); `llms.txt` (19 links) and `test/metatool.c` (`LLMS_CORE` 11); `Makefile` wiring and `check-clang` line; `test/gate.sh` S21 `tokens` block (2 kept lines, 97 in total). `src/` and the other frozen files are byte-equal to `5b39af5`; the section 6 counts do not change; opens `OI-50`. Baseline gate on `5b39af5`: 95 kept lines, 18 binaries. Full u4 gate GREEN (`make -B check`): rc 0, guard none, 0 B mkerr, 97 kept lines identical to `W/s21/gate-s21-u4-want.txt` (`57f4266c`), 19 binaries pinned (`W/s21/u4-bins.sha1`, `66f468fa`), children CPU `1253.1 s` (budget `1380 s`), peak tree RSS `1223728 KiB`. Hand mutants (u5, `W/s21/u5-mutants.md`, `W/s21/u5-run.json`, 57 mutants across the targets M1..M6): 57 of 57 as predicted, `41/57` KILLED; 16 SURVIVED, each wanted (14 paired guard-necessity proofs, 2 at the limit of the 1-fixture oracle). The close gate (u7, `make -B check`, run at host load 20 by USER choice after 4 quiet-host wait misses) is GREEN on every check except CPU: rc 0, guard none, 0 B mkerr, 97 kept lines identical to `W/s21/gate-s21-u4-want.txt` (`57f4266c`), 19 of 19 binaries identical to `W/s21/u4-bins.sha1` (`66f468fa`), children CPU `1453.5 s` (over the quiet-host budget `1380 s` because of the host load, accepted by the USER at the S21 s10 close; u4 on a quiet host `1253.1 s`), peak RSS `1511808 KiB`, `check-clang` 0 warnings, `doc-check.pl` 0 problems. | DONE |
-| S22 | Close: SPEC.md, probe/CAPABILITY.md, VALIDATION.md, B3 milestones, final gate. | |
+| S22 | M0 close (`Q-S22-1..6 (a)`): finalized `SPEC.md` (10 sections), `probe/CAPABILITY.md` (10 sections and Consequences for M0) and `docs/VALIDATION.md` (M0 summary and 31-row S0 to S22 slice table); B3 candidate milestones M1..M5 in section 9 (`Q-S0-23 (a)`, `Q-S22-2 (a)`, candidates only); narrow M0-close status refresh in `README.md` and `AGENTS.md`; `llms.txt` (19 to 23 links) and `test/metatool.c` (`LLMS_CORE` 11 to 15, `LLMS_DRAFTS` removed, `unit_llms` updated, `build/metatool` rebuilt); `docs/PLAN.md` (lead status, `Q-S22-1..6 (a)`, B1/B3, sec 10/12, 50-OI close tally at end of sec 13) and `docs/STATUS.md` updated. All other 638 of 647 tracked files (including `src/`, `host/`, `domain/`, `Makefile`, `test/gate.sh`, `server.json`, `openapi.yaml`, `funding.json` and all S21 files) stay byte-equal to `b253e4c`; sections 4 and 6 (`10/13/2/6 = 31`) stay untouched; versions stay frozen (`0.1.0`/`S17`); `test/gate.sh` stays at 97 kept lines and 19 binaries. Hand mutants (u4, `W/s22/u4-mutants.md`, M1..M8 in a copy tree outside R): `8/8` KILLED (M1..M4 missing `llms.txt` links, M5 `LLMS_CORE` drop, M6 `bad-llms-link` corrupt, M7 `SPEC.md` U+2014, M8 `llms.txt` `2025-11-25` drop). u6 final close gate (`make -B check`, quiet host, 4 GiB fail-closed RSS guard): rc 0, guard none, 0 B make stderr, 97/97 kept lines, 19 binaries (18 byte-equal to S21, `build/metatool` at its S22 hash), 1225.3 s children CPU (inside the 1380 s budget), 1325.5 s wall, 1348048 KiB peak tree RSS; `make check-baseline`: `token outputs: 10 of 10`; frozen-file SHA-1 audit: 638/638 tracked files byte-equal to `b253e4c`. | DONE |
 
 Design notes from S6:
 
@@ -1356,6 +1392,16 @@ Design notes from S7:
   `docs/TOKEN-BASELINE.md` gives only the offline estimate
   `ceil(bytes / 4)`. When API counts replace the estimate block, update
   the estimate compare in the `test/gate.sh` `tokens` block.
+
+M0 close tally (S22, `Q-S22-6 (a)`): 50 items total (`OI-1` to `OI-50`):
+`16 CLOSED` (`OI-1`, `OI-2`, `OI-3`, `OI-4`, `OI-15`, `OI-16`, `OI-18`,
+`OI-20`, `OI-25`, `OI-27`, `OI-28`, `OI-29`, `OI-30`, `OI-31`, `OI-34`,
+`OI-41`), `4` enforced/measured/scoped/stated (`OI-12` enforced, `OI-17`
+measured in part, `OI-19` scoped with live run withdrawn, `OI-24` stated),
+and `30` open/standing (`OI-5` to `OI-11`, `OI-13`, `OI-14`, `OI-21` to
+`OI-23`, `OI-26`, `OI-32`, `OI-33`, `OI-35` to `OI-40`, `OI-42` to
+`OI-50`). All 34 unclosed items remain documented M0 limits (candidate
+post-M0 follow-ups are in section 9, `### Candidate milestones (B3)`).
 
 ## 14. Questions for the USER (S0)
 

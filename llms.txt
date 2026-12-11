@@ -22,11 +22,15 @@ Build with `make build` and test with `make check`. Run `build/langc mcp` for th
 - [Bristol circuits (T4)](docs/BRISTOL-CIRCUIT.md): langc bristol Free-XOR auction and governance tally circuits
 - [WRK party protocol (T4)](docs/WRK-PROTOCOL.md): domain/wrk.lang authenticated garbling party Wasm module
 - [Host kit and gaveld](docs/host/README.md): TinyCC Wasm host kit, gaveld replay engine, and repository layout
+- [Host capability probe](probe/CAPABILITY.md): tcc-wasm host probe, limits, and M0 consequences
 
 ## Reference and Funding
 
 - [Domain design](design/DESIGN.md): sealed-bid auction core types, roles, and operations
+- [Language specification](SPEC.md): M0 specification covering formers, 21 core types, 10 operations, targets, and open items
 - [Plan and rulings](docs/PLAN.md): slice status, 31 base names, 31 law rows, rulings, and open items
+- [Validation record](docs/VALIDATION.md): offline gate summary, toolchain, and S0 to S22 slice validation table
+- [Project status](docs/STATUS.md): M0 completion summary and slice history
 - [Token baseline](docs/TOKEN-BASELINE.md): offline token estimate comparing G1 to G5 in gavel-lang, Python, and Rust
 - [Funding manifest](funding.json): funding.json v1.1.1 manifest for gavel-lang (MIT OR Apache-2.0)
 - [Repository README](README.md): overview, agent ROI, when to use gavel-lang, tools, and MIT OR Apache-2.0 license

@@ -1,13 +1,16 @@
 # gavel-lang notes for agents
 
-Status: S20 DONE. The TinyCC compiler `build/langc`, the host runner
-`build/gaveld`, and 16 verification tools (18 binaries total) are built.
+Status: S22 DONE (M0 closed). The TinyCC compiler `build/langc`, the host
+runner `build/gaveld`, and 17 verification tools (19 binaries total) are
+built.
 The domain pins 31 base names (21 types, 10 operations), 31 law rows
 (`10 DISCHARGED`, `13 ASSUMED`, `2 AT TARGET`, `6 EXTERNAL`), 5 targets
 (T1 Wasm, T2 Noir, T3 TFHE, T4 Bristol/WRK, T5 JSONL), authoring tools
 (`check --json`, `fmt`, `explain`, `list-base`, `show-law`), `langc mcp`,
 `langc serve` (x402 v2), discovery/funding metadata, and the agent skill.
 Slice history is archived in `docs/PLAN.md` section 12 and `docs/STATUS.md`.
+The final M0 records are `SPEC.md`, `probe/CAPABILITY.md`, and
+`docs/VALIDATION.md`; the token baseline is `docs/TOKEN-BASELINE.md`.
 
 ## When to use it
 
@@ -20,11 +23,13 @@ the 5 verified guest-mode examples `G1` to `G5`.
 
 ## Build and test
 
-- `make build` builds all 18 binaries.
+- `make build` builds all 19 binaries.
 - `make check` runs the full offline gate (`test/gate.sh`, `test/review.sh`,
   `build/fronttool`, `build/pathtool`, `build/metatool --unit`, and
   `check-clang`). Run it serially when recording gate logs.
 - `make check-member-full` runs the full loopback WRK member protocol test.
+- `make check-baseline` runs the offline token baseline check with
+  `build/tokcount` (`token outputs: 10 of 10`; not part of `make check`).
 - `build/metatool --check` verifies `server.json`, `openapi.yaml`,
   `llms.txt`, `funding.json`, and `.github/FUNDING.yml` offline.
 - `build/skilltool` verifies `skills/gavel-lang/SKILL.md` quotes and

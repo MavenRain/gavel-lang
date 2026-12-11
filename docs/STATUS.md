@@ -1,6 +1,6 @@
 # gavel-lang status
 
-The build implements slices S0 to S21 of `docs/PLAN.md` (section 12): the
+The build implements slices S0 to S22 of `docs/PLAN.md` (section 12): the
 Cubical TT kernel of ratify-lang a46d5df (a port of permit-lang 3d47120)
 with R0 from ratify-lang 71f2c22 and without the affine layer (S2, S3);
 the auction domain (S4 to S7); the crypto prelude (S8 to S8c); T1, the
@@ -10,11 +10,11 @@ compare circuit (S13); T4, the Bristol circuits and the WRK party program
 (S14, S14b); the agent tools `langc fmt`, `langc check --json`, `langc
 mcp` and `langc serve` behind x402 (S15 to S18b); the discovery and
 funding metadata (S19); the agent skill `skills/gavel-lang/SKILL.md` with
-the final `README.md` and `AGENTS.md` (S20); and the token comparison
-against Python and Rust with `docs/TOKEN-BASELINE.md` (S21). The gate
-builds 19 binaries and has 97 kept lines. S21 is DONE (u7 close gate
-GREEN); the USER commit is pending. It does not complete M0. The next and last
-slice is S22, the close.
+the final `README.md` and `AGENTS.md` (S20); the token comparison against
+Python and Rust with `docs/TOKEN-BASELINE.md` (S21); and the M0 close
+with finalized `SPEC.md`, `probe/CAPABILITY.md`, `docs/VALIDATION.md` and
+B3 candidate milestones M1..M5 (S22). The gate builds 19 binaries and has
+97 kept lines. M0 is DONE (S0 to S22; u6 close gate GREEN).
 
 ## Implemented
 
@@ -520,6 +520,25 @@ slice is S22, the close.
   children CPU `1453.5 s` (over the quiet-host budget `1380 s` because of
   the host load, accepted by the USER), peak tree RSS `1511808 KiB`,
   `check-clang` 0 warnings.
+- M0 close (S22, `Q-S22-1..6 (a)`): finalized `SPEC.md` (10 sections),
+  `probe/CAPABILITY.md` (10 sections and Consequences for M0) and
+  `docs/VALIDATION.md` (M0 summary and 31-row S0 to S22 slice table); B3
+  candidate milestones M1..M5 in `docs/PLAN.md` section 9 (candidates
+  only); narrow M0-close status refresh in `README.md` and `AGENTS.md`;
+  `llms.txt` extended from 19 to 23 links (`SPEC.md`,
+  `probe/CAPABILITY.md`, `docs/STATUS.md`, `docs/VALIDATION.md`) and
+  `test/metatool.c` updated (`LLMS_CORE` 11 to 15, `LLMS_DRAFTS` removed,
+  `unit_llms` updated, `build/metatool` rebuilt); `docs/PLAN.md`
+  (`Q-S22-1..6 (a)`, 50-OI close tally) and `docs/STATUS.md` updated. All
+  other 638 of 647 tracked files stay byte-equal to `b253e4c`;
+  `test/gate.sh` stays untouched at 97 kept lines and 19 binaries. Hand
+  mutants (u4, `W/s22/u4-mutants.md`, M1..M8 in a copy tree outside R):
+  `8 of 8` KILLED. Final u6 close gate (`make -B check`, quiet host,
+  4 GiB fail-closed RSS guard): rc 0, guard none, 0 B make stderr, 97 of
+  97 kept lines, 19 binaries (18 byte-equal to S21, `build/metatool` at
+  its S22 hash), 1225.3 s children CPU (inside the 1380 s budget),
+  1325.5 s wall, 1348048 KiB peak tree RSS; `make check-baseline`:
+  `token outputs: 10 of 10`.
 - The gate (S18b, 84 kept lines, `W/s18b/gate-s18b-u4-want.txt` `7f87cb65`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
@@ -555,52 +574,14 @@ slice is S22, the close.
 
 ## Remaining M0 work
 
-1. S22: B3 and the close (the final `SPEC.md`, `probe/CAPABILITY.md`
-   and `docs/VALIDATION.md`), after the USER commit of S21. A6 is DONE in S21 (the live `make tokens` run is
-   `OI-50`); A3, A5, B1 and B4 are DONE in S20; A7 and B2 are DONE in
-   S19; registry submission is a USER step. The live run of
-   `make check-testnet` is not in this list: it is withdrawn
-   (`Q-S18b-8 (a)`).
-   S9a lowers `outcome` with no crypto
-   (Q-S9-5 (a)). S9b lowers `admitT1`, `slashT1`, `releaseT1`,
-   `authorizeT1` and `amendCheckT1` with the crypto prelude as emitted
-   Wasm kernels (Q-S9-4 (a)). S9c lowers `paramsAtT1` and `replayT1`, the
-   steps of `paramsAt` and `replay`, with the image form
-   (`docs/host/README.md`, Entries). S10 adds the own C99 Wasm engine,
-   `build/enginetool`, `build/gaveld` in replay mode and the demo D1 to
-   D8 (`docs/host/README.md`, gaveld). S11 adds T5, `langc report`, the
-   RFC 8785 JSON/JCS layer and `docs/REPORT-JSON.md`. S12 adds T2,
-   `langc noir`, the `noir/` packages, `cryptotool noirkat` and
-   `docs/NOIR-RELATIONS.md`. S13 adds T3, `langc tfhe`, `build/tfhetool`,
-   the pinned CGGI 128-bit parameters (`OI-16` closed), decryption share
-   checks (`checkShares`, `shareVrfT1`, `gaveld` `share`) and
-   `docs/TFHE-CIRCUIT.md`. S14 adds T4 circuit export, `langc bristol`,
-   `build/bristoltool`, 16 goldens and `docs/BRISTOL-CIRCUIT.md`. S14b
-   adds T4 part 2, `domain/wrk.lang`, `build/wrktool` and
-   `docs/WRK-PROTOCOL.md` (closing `OI-15` and `OI-31`). S14c adds
-   `gaveld` member mode (`host/wrk_common.{h,c}`, `host/wrk_net.{h,c}`,
-   `build/membertool`, closing `OI-18` and `OI-41`). S15 adds A1 canonical
-   forms and `langc fmt` (`src/front/fmt.{h,c}`, `test/fmt/`, 5 gate lines,
-   `Q-S15-1..6`). S16 adds A2 `langc check --json` (`src/front/codes.{h,c}`,
-   `src/front/checkjson.{h,c}`, `test/json/`, `docs/CHECK-JSON.md`, 4 gate
-   lines, `Q-S16-1..6`). S17 adds A4 `langc mcp` and authoring CLI verbs
-   (`src/front/plantab.{h,c}`, `src/mcp.{h,c}`, `test/mcptool.c`,
-   `test/mcp/`, `docs/MCP.md`, 9 gate lines, `Q-S17-1..4`, `D-S17-5..9`).
-   S18 adds offline `langc serve` (`src/b64.{h,c}`, `src/x402.{h,c}`,
-   `src/serve.{h,c}`, `src/mcp.{h,c}` `allow_path` + `mcp_handle`,
-   `test/x402stub.c`, `test/servetool.c`, `docs/SERVE.md`, 7 gate lines,
-   `Q-S18-1..12`, `D-S18-1..10`). S18b adds the Base Sepolia
-   test-network row offline (`build/servetool --testnet`,
-   `make check-testnet`, 8 gate lines, `Q-S18b-1..8`, `D-S18b-1..6`); its
-   live run is withdrawn. S19 adds the 5 discovery and funding metadata
-   files and `build/metatool` (6 gate lines, `Q-S19-1..4`,
-   `Q-S19-5a/b/c`). S20 adds `skills/gavel-lang/SKILL.md`, the 5
-   `examples/skill/` files, `build/skilltool` and `test/skill/` (4 gate
-   lines, `Q-S20-1..4`, `D-S20-s4-1`, `D-S20-s5-1`), and the final
-   `README.md` and `AGENTS.md`. S21 adds `test/baseline/` (Python and
-   Rust), `docs/TOKEN-BASELINE.md`, `build/tokcount`, `test/token/`,
-   `make check-baseline` and `make tokens` (2 gate lines, `Q-S21-1..5`,
-   `D-S21-s4-1`, `OI-50`). S22 comes next.
+None. M0 is DONE (slices S0 to S22 complete, 0 remaining plan work).
+Outward publishing and operations belong to the USER (`docs/PLAN.md`
+section 9 USER steps: deploy `langc serve` and TLS proxies, publish
+`server.json` to the MCP Registry, list the x402 endpoint, run any
+AgentFund campaign, make the repository public; the live run of
+`make check-testnet` is withdrawn by `Q-S18b-8 (a)`, and `make tokens`
+needs the USER key, `OI-50`). Post-M0 follow-ups are listed as candidates
+only in `docs/PLAN.md` section 9 (`Candidate milestones (B3)`, M1..M5).
 
 ## Known limits
 
