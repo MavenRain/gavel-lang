@@ -1685,6 +1685,39 @@ for kind in changed-quote no-text bad-exit; do
 done
 echo "skill negatives: $skill_neg of 3"
 
+# The token rows (S21 u4, Q-S21-3 (a)): docs/TOKEN-BASELINE.md gives the
+# SHA-256 of the 15 counted files and holds the estimate block between the
+# tokcount begin and end markers. build/tokcount --check must match the 15
+# hashes, and build/tokcount --estimate must give the estimate block byte for
+# byte (K = 2 kept lines). The negative fixture test/token/bad-hash.md (N = 1)
+# has 1 wrong hash: it must give exit 1, empty stderr, its one exact FAIL line
+# and the tail line with 14 of 15 (no kept line).
+status=0
+build/tokcount --check docs/TOKEN-BASELINE.md >"$tmp/tokens-check.out" 2>"$tmp/tokens-check.err" || status=$?
+cat "$tmp/tokens-check.out" "$tmp/tokens-check.err"
+printf '%s\n' "token report hashes: 15 of 15" >"$tmp/tokens-check.want"
+if [ "$status" -ne 0 ] || [ -s "$tmp/tokens-check.err" ] || ! cmp -s "$tmp/tokens-check.out" "$tmp/tokens-check.want"; then
+  echo "FAIL token check: exit $status"
+  fail=$((fail + 1))
+fi
+status=0
+build/tokcount --estimate >"$tmp/tokens-estimate.md" 2>"$tmp/tokens-estimate.err" || status=$?
+awk '/^<!-- tokcount end -->$/ { keep = 0 } keep { print } /^<!-- tokcount begin -->$/ { keep = 1 }' docs/TOKEN-BASELINE.md >"$tmp/tokens-estimate.want"
+if [ "$status" -eq 0 ] && [ ! -s "$tmp/tokens-estimate.err" ] && cmp -s "$tmp/tokens-estimate.md" "$tmp/tokens-estimate.want"; then
+  echo "token estimate: passed"
+else
+  echo "FAIL token estimate: exit $status"
+  fail=$((fail + 1))
+fi
+status=0
+build/tokcount --check test/token/bad-hash.md >"$tmp/tokens-neg.out" 2>"$tmp/tokens-neg.err" || status=$?
+printf '%s\n' "FAIL: tokens: examples/skill/g1-second-price.lang: the hash in the report is not the SHA-256 of the file now" \
+  "token report hashes: 14 of 15" >"$tmp/tokens-neg.want"
+if [ "$status" -ne 1 ] || [ -s "$tmp/tokens-neg.err" ] || ! cmp -s "$tmp/tokens-neg.out" "$tmp/tokens-neg.want"; then
+  echo "FAIL token negative bad-hash: exit $status"
+  fail=$((fail + 1))
+fi
+
 # The slot rows (S9b u4a): test/ir/slot-rows.txt has lines KIND|CALL|WANT
 # for the entries of test/ir/slot.lang (built with --kit). A D row (S9b
 # u4b) compares node with `langc --kit eval`, as a t1 D row does: eval

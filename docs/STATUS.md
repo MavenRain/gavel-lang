@@ -1,6 +1,6 @@
 # gavel-lang status
 
-The build implements slices S0 to S20 of `docs/PLAN.md` (section 12): the
+The build implements slices S0 to S21 of `docs/PLAN.md` (section 12): the
 Cubical TT kernel of ratify-lang a46d5df (a port of permit-lang 3d47120)
 with R0 from ratify-lang 71f2c22 and without the affine layer (S2, S3);
 the auction domain (S4 to S7); the crypto prelude (S8 to S8c); T1, the
@@ -9,12 +9,12 @@ report (S11); T2, the ZK and TFHE share relations (S12); T3, the FHE
 compare circuit (S13); T4, the Bristol circuits and the WRK party program
 (S14, S14b); the agent tools `langc fmt`, `langc check --json`, `langc
 mcp` and `langc serve` behind x402 (S15 to S18b); the discovery and
-funding metadata (S19); and the agent skill `skills/gavel-lang/SKILL.md`
-with the final `README.md` and `AGENTS.md` (S20). The gate builds 18
-binaries and has 95 kept lines. S20 is DONE (u7 close gate GREEN); the
-USER commit is pending. It does not complete M0. The next
-slice is S21 (A6, the token comparison against Python and Rust); the close
-S22 comes after S21.
+funding metadata (S19); the agent skill `skills/gavel-lang/SKILL.md` with
+the final `README.md` and `AGENTS.md` (S20); and the token comparison
+against Python and Rust with `docs/TOKEN-BASELINE.md` (S21). The gate
+builds 19 binaries and has 97 kept lines. S21 is DONE (u7 close gate
+GREEN); the USER commit is pending. It does not complete M0. The next and last
+slice is S22, the close.
 
 ## Implemented
 
@@ -489,6 +489,37 @@ S22 comes after S21.
   to `W/s20/u4-bins.sha1` (`f1c7f8b3`), children CPU `1145.9 s` (budget
   `1320 s`), peak RSS `1929104 KiB`, `check-clang` 0 warnings,
   `doc-check.pl` 0 problems.
+- S21: the token comparison (A6; `Q-S21-1..5 (a)`, `D-S21-s4-1`): the 10
+  `langc eval` rows of G1..G5 (G5 is the demo in guest mode) in Python
+  (`test/baseline/g1-second-price.py` to `g5-demo.py`, stdlib only) and
+  Rust (`test/baseline/rust/`, std only, 0 dependencies), byte-equal to
+  `build/langc eval`; `make check-baseline` (not part of `make check`)
+  prints `token outputs: 10 of 10`. `docs/TOKEN-BASELINE.md` gives the
+  offline estimate `ceil(bytes / 4)` of the 15 counted files: `.lang`
+  2156, Python 5172 (`2.40x`), Rust 7690 (`3.57x`). The baselines model
+  the crypto symbolically (`Q-S21-5 (a)`). The 19th binary
+  `build/tokcount` (`test/tokcount.c`, the test-only `test/sha256.c` and
+  `test/sha256.h`) checks the report hashes and the estimate; the
+  `test/gate.sh` S21 `tokens` block (2 kept lines: `token report hashes:
+  15 of 15`, `token estimate: passed`; 97 in total) has 1 negative
+  fixture `test/token/bad-hash.md`; `llms.txt` (19 links) and
+  `test/metatool.c` (`LLMS_CORE` 11); `Makefile` wiring and `check-clang`
+  line. `make tokens` (the API `count_tokens` route) fails closed without
+  `ANTHROPIC_API_KEY` and is not run; the live run is `OI-50` (OPEN).
+  `src/` is byte-equal to `5b39af5`; the section 6 counts do not change.
+  Baseline gate on `5b39af5`: 95 kept lines, 18 binaries. Full u4 gate
+  GREEN (`make -B check`): rc 0, guard none, 0 B mkerr, 97 kept lines
+  identical to `W/s21/gate-s21-u4-want.txt` (`57f4266c`), 19 binaries
+  pinned (`W/s21/u4-bins.sha1`, `66f468fa`), children CPU `1253.1 s`
+  (budget `1380 s`), peak tree RSS `1223728 KiB`. Hand mutants (u5,
+  `W/s21/u5-mutants.md`, 57 mutants across the targets M1..M6): 57 of 57
+  as predicted, 41 KILLED, 16 SURVIVED, each wanted (14 paired
+  guard-necessity proofs, 2 at the limit of the 1-fixture oracle). The
+  u7 close gate (`make -B check`, host load 20) is GREEN: rc 0, guard
+  none, 0 B mkerr, 97 kept lines and 19 of 19 binaries identical to u4,
+  children CPU `1453.5 s` (over the quiet-host budget `1380 s` because of
+  the host load, accepted by the USER), peak tree RSS `1511808 KiB`,
+  `check-clang` 0 warnings.
 - The gate (S18b, 84 kept lines, `W/s18b/gate-s18b-u4-want.txt` `7f87cb65`,
   u4 gate GREEN): 38 examples, 18 parse refusals, 194 check refusals, 10
   kit-only refusals, 1 time hint, 154 evals, 595 crypto oracle rows with 0
@@ -524,10 +555,10 @@ S22 comes after S21.
 
 ## Remaining M0 work
 
-1. S21 and S22: A6 (S21), B3 and the close (S22: the final `SPEC.md`,
-   `probe/CAPABILITY.md` and `docs/VALIDATION.md`). A3, A5, B1 and B4
-   are DONE in S20; A7 and B2 are DONE in S19; registry submission is a
-   USER step. The live run of
+1. S22: B3 and the close (the final `SPEC.md`, `probe/CAPABILITY.md`
+   and `docs/VALIDATION.md`), after the USER commit of S21. A6 is DONE in S21 (the live `make tokens` run is
+   `OI-50`); A3, A5, B1 and B4 are DONE in S20; A7 and B2 are DONE in
+   S19; registry submission is a USER step. The live run of
    `make check-testnet` is not in this list: it is withdrawn
    (`Q-S18b-8 (a)`).
    S9a lowers `outcome` with no crypto
@@ -566,7 +597,10 @@ S22 comes after S21.
    `Q-S19-5a/b/c`). S20 adds `skills/gavel-lang/SKILL.md`, the 5
    `examples/skill/` files, `build/skilltool` and `test/skill/` (4 gate
    lines, `Q-S20-1..4`, `D-S20-s4-1`, `D-S20-s5-1`), and the final
-   `README.md` and `AGENTS.md`. S21 comes next.
+   `README.md` and `AGENTS.md`. S21 adds `test/baseline/` (Python and
+   Rust), `docs/TOKEN-BASELINE.md`, `build/tokcount`, `test/token/`,
+   `make check-baseline` and `make tokens` (2 gate lines, `Q-S21-1..5`,
+   `D-S21-s4-1`, `OI-50`). S22 comes next.
 
 ## Known limits
 

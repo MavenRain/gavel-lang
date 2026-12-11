@@ -1237,7 +1237,8 @@ static const char *const LLMS_SECTIONS[] = {
 /* The documents that llms.txt must link. */
 static const char *const LLMS_CORE[] = {
     "skills/gavel-lang/SKILL.md", "docs/MCP.md", "docs/SERVE.md", "openapi.yaml", "server.json",
-    "funding.json", "domain/domain.lang", "docs/PLAN.md", "README.md", "AGENTS.md",
+    "funding.json", "domain/domain.lang", "docs/PLAN.md", "docs/TOKEN-BASELINE.md", "README.md",
+    "AGENTS.md",
 };
 
 /* The S22 drafts that llms.txt must not link. */
@@ -1932,8 +1933,8 @@ static int unit_llms(void)
         && strcmp(doc.links[2], "d.md") == 0
         && !IN("AGENTS.md", LLMS_DRAFTS) && !IN("README.md", LLMS_DRAFTS) && IN("SPEC.md", LLMS_DRAFTS)
         && IN("docs/STATUS.md", LLMS_DRAFTS) && IN("docs/VALIDATION.md", LLMS_DRAFTS)
-        && IN("skills/gavel-lang/SKILL.md", LLMS_CORE) && IN("README.md", LLMS_CORE)
-        && IN("AGENTS.md", LLMS_CORE)
+        && IN("skills/gavel-lang/SKILL.md", LLMS_CORE) && IN("docs/TOKEN-BASELINE.md", LLMS_CORE)
+        && IN("README.md", LLMS_CORE) && IN("AGENTS.md", LLMS_CORE)
         && link_relative("docs/MCP.md") && !link_relative("./SPEC.md") && !link_relative("docs//STATUS.md")
         && !link_relative("docs/./VALIDATION.md") && !link_relative("docs/") && !link_relative("../a")
         && !link_relative("/a")

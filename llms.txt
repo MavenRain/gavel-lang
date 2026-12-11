@@ -27,6 +27,7 @@ Build with `make build` and test with `make check`. Run `build/langc mcp` for th
 
 - [Domain design](design/DESIGN.md): sealed-bid auction core types, roles, and operations
 - [Plan and rulings](docs/PLAN.md): slice status, 31 base names, 31 law rows, rulings, and open items
+- [Token baseline](docs/TOKEN-BASELINE.md): offline token estimate comparing G1 to G5 in gavel-lang, Python, and Rust
 - [Funding manifest](funding.json): funding.json v1.1.1 manifest for gavel-lang (MIT OR Apache-2.0)
 - [Repository README](README.md): overview, agent ROI, when to use gavel-lang, tools, and MIT OR Apache-2.0 license
 - [Agent notes](AGENTS.md): coding-agent rules, offline build/test commands, and CLI/MCP/HTTP/gaveld quick reference
