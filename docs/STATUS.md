@@ -494,7 +494,9 @@ B3 candidate milestones M1..M5 (S22). The gate builds 19 binaries and has
   (`test/baseline/g1-second-price.py` to `g5-demo.py`, stdlib only) and
   Rust (`test/baseline/rust/`, std only, 0 dependencies), byte-equal to
   `build/langc eval`; `make check-baseline` (not part of `make check`)
-  prints `token outputs: 10 of 10`. `docs/TOKEN-BASELINE.md` gives the
+  printed `token outputs: 10 of 10` in S21. It now prints `5 of 5`: the
+  Rust files are fixed text, and their outputs were last compared on
+  2026-12-11. `docs/TOKEN-BASELINE.md` gives the
   offline estimate `ceil(bytes / 4)` of the 15 counted files: `.lang`
   2156, Python 5172 (`2.40x`), Rust 7690 (`3.57x`). The baselines model
   the crypto symbolically (`Q-S21-5 (a)`). The 19th binary

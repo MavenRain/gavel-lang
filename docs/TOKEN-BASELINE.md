@@ -11,8 +11,9 @@ verifies the 15 file hashes and the estimate block in this file offline,
 with no key and no network.
 
 Status: 2026-12-10; offline estimate from `build/tokcount --estimate`;
-equal outputs verified by `make check-baseline` (`token outputs: 10 of
-10`); API route not run (`OI-50`).
+equal Python outputs verified by `make check-baseline` (`token outputs: 5
+of 5`); Rust outputs last compared on 2026-12-11; API route not run
+(`OI-50`).
 
 ## The task
 
@@ -45,9 +46,14 @@ mode. The 3 programs of a G do the same task and print the same lines:
 Each Python and each Rust program checks the laws of its G at concrete
 values and then prints the eval lines of its G in the `SKILL.md` order. The
 lines must be equal, byte for byte, to the output of `build/langc eval`
-(guest mode). `make check-baseline` checks this offline and prints
-`token outputs: 10 of 10`. `make tokens` runs `check-baseline` before it
-sends any request (`Q-S21-2 (a)`).
+(guest mode). `make check-baseline` checks this offline for the 5 Python
+programs and prints `token outputs: 5 of 5`. `make tokens` runs
+`check-baseline` before it sends any request (`Q-S21-2 (a)`).
+
+The 5 Rust files are fixed text: they are counted, but no target compiles
+or runs them. Their outputs were last compared with `build/langc eval` on
+2026-12-11, and all 5 were equal. `make check` refuses a changed `.rs` file,
+because its SHA-256 is then not the hash in the table below.
 
 ## The method
 
@@ -86,8 +92,8 @@ build/tokcount --estimate
 
 The output is the block between the markers below, byte for byte.
 
-The offline equal-output check (requires `python3` and `cargo`, no key and
-no network):
+The offline equal-output check of the Python programs (requires `python3`,
+no key and no network):
 
 ```
 make check-baseline
@@ -103,9 +109,8 @@ make tokens
 The rule does these 6 steps:
 
 1. It checks that `ANTHROPIC_API_KEY` is set and that `curl` is present.
-2. It runs `make check-baseline` (builds the Rust crate with `RUST_BUILD`,
-   by default `cargo build --offline -j 2`, and checks that all 10
-   producers match `langc eval`).
+2. It runs `make check-baseline` (checks that the outputs of the 5 Python
+   programs match `langc eval`; it does not compile or run the Rust files).
 3. It gets the model list (`GET /v1/models?limit=1000`) and selects the
    model (`build/tokcount --model`).
 4. It builds 16 request bodies with `build/tokcount --request` (1 for the
@@ -162,10 +167,11 @@ files is 3.57 times the estimate of the gavel-lang files.
 
 ## Notes
 
-- Versions: `make check-baseline` records the tool versions in
-  `build/tokens/versions.txt` (on 2026-12-10: `Python 3.15.2`,
-  `rustc 1.96.0-nightly (cf7da0b72 2026-03-30)`,
-  `cargo 1.96.0-nightly (e84cb639e 2026-03-21)`). The estimate itself uses
+- Versions: `make check-baseline` records the Python version in
+  `build/tokens/versions.txt` (on 2026-12-10: `Python 3.15.2`). On that
+  date it also recorded the Rust tools, which it no longer uses:
+  `rustc 1.96.0-nightly (cf7da0b72 2026-03-30)` and
+  `cargo 1.96.0-nightly (e84cb639e 2026-03-21)`. The estimate itself uses
   no tool version; it reads only the bytes of the files.
 - A `make tokens` run that replaces the estimate block must also update
   the estimate compare in `test/gate.sh`.
@@ -182,5 +188,5 @@ files is 3.57 times the estimate of the gavel-lang files.
   guest file (A2, A4, P3, G1..G5) are checked only at those values.
 - `#![allow(dead_code)]`: Rust bins `g1`, `g2`, `g4`, and `g5` use
   `#![allow(dead_code)]` for domain-parity fields and variants that the
-  example does not read, so `cargo build --offline -j 2` finishes with 0
-  warnings. The Python programs keep the same fields and variants.
+  example does not read, so the crate had 0 warnings when it was last
+  compiled. The Python programs keep the same fields and variants.

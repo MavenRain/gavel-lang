@@ -6,7 +6,7 @@
 
 /* The token tool of docs/TOKEN-BASELINE.md (S21; Q-S0-26 (a), Q-S21-1 to
    Q-S21-5 (a)). Run it from the repo root. `make check-baseline` checks
-   that the counted programs give equal outputs. `make tokens` runs
+   that the Python programs give equal outputs. `make tokens` runs
    `check-baseline` and then the first 3 modes, and `test/gate.sh` runs
    the last 2:
    - `build/tokcount --model FILE`: FILE is the reply of GET /v1/models. It

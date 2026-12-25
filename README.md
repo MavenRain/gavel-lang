@@ -51,7 +51,9 @@ See `docs/PLAN.md` and `docs/STATUS.md`.
 - Fewer tokens than Python or Rust. The S21 offline estimate for `G1` to
   `G5` is `2.40x` for Python and `3.57x` for Rust over the gavel-lang
   sources (`build/tokcount --estimate`, `docs/TOKEN-BASELINE.md`);
-  `make check-baseline` reports `token outputs: 10 of 10`.
+  `make check-baseline` reports `token outputs: 5 of 5` for the Python
+  programs. The Rust files are fixed text: they are counted but not run,
+  and their outputs were last compared on 2026-12-11.
 
 ## When to reach for gavel-lang
 
@@ -127,7 +129,7 @@ and `skills/gavel-lang/SKILL.md`.
   `check-clang`).
 - `make check-member-full` runs the full loopback WRK member check.
 - `make check-baseline` runs the offline token baseline check
-  (`token outputs: 10 of 10`; not part of `make check`).
+  (`token outputs: 5 of 5`; not part of `make check`).
 
 `make check-testnet` is operator-only and not part of `make check`; live
 project runs are withdrawn (`Q-S18b-8 (a)`).

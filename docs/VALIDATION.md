@@ -32,9 +32,11 @@ under the 4 GiB fail-closed RSS guard):
 
 ## Offline targets outside the gate
 
-- `make check-baseline` runs the 5 Python and 5 Rust reference programs of
-  the token baseline offline and compares their outputs with `langc eval`
-  (`token outputs: 10 of 10`; `docs/TOKEN-BASELINE.md`).
+- `make check-baseline` runs the 5 Python reference programs of the token
+  baseline offline and compares their outputs with `langc eval` (`token
+  outputs: 5 of 5`; `docs/TOKEN-BASELINE.md`). The 5 Rust reference
+  programs are fixed text: they are counted but not run, and their outputs
+  were last compared on 2026-12-11.
 - `make check-member-full` runs the full loopback WRK member protocol.
 
 ## Excluded targets (network or USER key)

@@ -28,8 +28,8 @@ the 5 verified guest-mode examples `G1` to `G5`.
   `build/fronttool`, `build/pathtool`, `build/metatool --unit`, and
   `check-clang`). Run it serially when recording gate logs.
 - `make check-member-full` runs the full loopback WRK member protocol test.
-- `make check-baseline` runs the offline token baseline check with
-  `build/tokcount` (`token outputs: 10 of 10`; not part of `make check`).
+- `make check-baseline` (offline, not in `make check`) checks the 5 Python
+  programs (`token outputs: 5 of 5`). The Rust files are not compiled or run.
 - `build/metatool --check` verifies `server.json`, `openapi.yaml`,
   `llms.txt`, `funding.json`, and `.github/FUNDING.yml` offline.
 - `build/skilltool` verifies `skills/gavel-lang/SKILL.md` quotes and

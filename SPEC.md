@@ -290,7 +290,9 @@ Two agent interfaces sit on the same compiler front end:
   HIT regressions), `build/metatool --unit`, and `make check-clang` offline
   (97 kept lines; see `docs/VALIDATION.md`). `make check-baseline` checks the
   S21 offline token baseline (`2.40x` Python, `3.57x` Rust over `G1` to `G5`,
-  `token outputs: 10 of 10`, `docs/TOKEN-BASELINE.md`).
+  `token outputs: 5 of 5` for the Python programs, `docs/TOKEN-BASELINE.md`).
+  The Rust files are fixed text; their outputs were last compared on
+  2026-12-11.
 
 ## 9. Open items
 
